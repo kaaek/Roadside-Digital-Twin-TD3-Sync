@@ -289,8 +289,11 @@ def test_uplink_rate_follows_3gpp_highway_los():
 
 
 def test_seeded_reset_reproduces_shadowing():
-    first_env = LeaderSynchronizationEnv(SimulationConfig())
-    second_env = LeaderSynchronizationEnv(SimulationConfig())
+    # Shadowing is off in the paper model; turn on the 3GPP 3 dB value to test it.
+    config = SimulationConfig()
+    config = replace(config, communication=replace(config.communication, shadowing_std_db=3.0))
+    first_env = LeaderSynchronizationEnv(config)
+    second_env = LeaderSynchronizationEnv(config)
     first_env.reset(seed=123)
     second_env.reset(seed=123)
     shadowing = first_env.scenario.shadowing_db_matrix

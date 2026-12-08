@@ -19,6 +19,7 @@ def test_z3_checker_builds_small_report() -> None:
             time_horizon_slots=4,
             vehicle_count=2,
             sensors_per_vehicle=1,
+            sensor_type_count=2,
             freshness_threshold_slots=4,
         ),
         random_seed=1,

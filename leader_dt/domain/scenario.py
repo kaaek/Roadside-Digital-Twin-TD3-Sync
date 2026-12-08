@@ -14,7 +14,7 @@ from leader_dt.types import VehicleId, SensorTypeId, SensorPairId
 class Scenario:
     """
     All exogenous data for one episode. Vehicle positions move physically each slot;
-    every vehicle, the leader included, draws its speed from the same traffic distribution.
+    other vehicles draw their speed from N(v, sigma_v); the leader drives at v and starts at the zone entry.
     Available data sizes δ_i(t) are sampled per vehicle-sensor pair and per slot.
     δ_i(t) is the size of the sample that arrives at slot t; whether a sample
     arrives is given by the arrival-count matrix.
@@ -127,6 +127,8 @@ class ScenarioGenerator:
             size=system.vehicle_count,
         )
         speeds = np.maximum(speeds, 0.1)
+        # The leader drives at the nominal speed so that it exits Zone B exactly at T_exit.
+        speeds[0] = road.vehicle_speed_meter_per_second
         return [
             Vehicle(
                 vehicle_id=VehicleId(index),

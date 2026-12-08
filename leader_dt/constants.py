@@ -28,16 +28,27 @@ DEFAULT_V2L_MAX_TRANSMIT_POWER_WATT: float = 0.2  # 23 dBm
 DEFAULT_NOISE_POWER_SPECTRAL_DENSITY_WATT_PER_HZ: float = 10.0 ** ((-174.0 + 9.0) / 10.0) / 1000.0
 DEFAULT_UPLINK_PATHLOSS_EXPONENT: float = 2.0
 DEFAULT_CARRIER_FREQUENCY_GHZ: float = 5.9
-DEFAULT_SHADOWING_STD_DB: float = 3.0
+# Eq. (1) of the paper has no shadowing term, so it is off by default.  3GPP TR
+# 37.885 uses sigma = 3 dB for highway LOS; set 3.0 to add it (and add X_v(t) to Eq. (1)).
+DEFAULT_SHADOWING_STD_DB: float = 0.0
 
 # One application core of an automotive SoC / on-board unit (1.5-2.5 GHz class).
 DEFAULT_LEADER_CPU_FREQUENCY_CYCLES_PER_SECOND: float = 2.0e9
 
-DEFAULT_LANE_LENGTH_METER: float = 2000.0
+DEFAULT_VEHICLE_SPEED_METER_PER_SECOND: float = 23.0
+DEFAULT_VEHICLE_SPEED_JITTER_STD_METER_PER_SECOND: float = 4.0
+
+# Paper model: the leader enters Zone B at slot 1 and exits it at T_exit = |T|,
+# when it uploads to the RSU in Zone C.  The leader drives at the nominal speed
+# (no jitter), so the zone length is fixed by v * |T| * zeta:
+# 23 m/s * 40 slots * 1 s = 920 m.  Change the speed, horizon or slot duration
+# and the zone length follows; see SimulationConfig.leader_exit_slot().
 DEFAULT_DEFECTIVE_ZONE_START_METER: float = 0.0
-DEFAULT_DEFECTIVE_ZONE_END_METER: float = 2000.0
-DEFAULT_VEHICLE_SPEED_METER_PER_SECOND: float = 23
-DEFAULT_VEHICLE_SPEED_JITTER_STD_METER_PER_SECOND: float = 4
+DEFAULT_DEFECTIVE_ZONE_END_METER: float = (
+    DEFAULT_DEFECTIVE_ZONE_START_METER
+    + DEFAULT_VEHICLE_SPEED_METER_PER_SECOND * DEFAULT_TIME_HORIZON_SLOTS * DEFAULT_SLOT_DURATION_SECONDS
+)
+DEFAULT_LANE_LENGTH_METER: float = DEFAULT_DEFECTIVE_ZONE_END_METER
 
 # Data-size sampling: each delta_i(t) is sampled uniformly around the nominal
 # sensor-type payload size. This keeps the paper's time-dependent delta_i(t)
@@ -50,7 +61,9 @@ DEFAULT_DATA_SIZE_HIGH_MULTIPLIER: float = 2.00
 # fresh sample in a slot with probability 1 - exp(-lambda).  ``None`` keeps the
 # legacy model where every pair has a fresh sample in every slot.  The default
 # 0.10 gives each pair a new sample in ~10% of slots (about one every 10 s).
-DEFAULT_SAMPLE_ARRIVAL_RATE_PER_SLOT: float | None = 0.10
+# Paper model: every pair has delta_i(t) bits available at every slot, so the
+# default is ``None``.  A rate such as 0.10 enables the Poisson extension.
+DEFAULT_SAMPLE_ARRIVAL_RATE_PER_SLOT: float | None = None
 
 # Sensor definitions are ordered by sensor_type_id.  Payload sizes are one
 # update for the digital twin: a compressed frame / point cloud for perception
@@ -59,7 +72,8 @@ DEFAULT_SAMPLE_ARRIVAL_RATE_PER_SLOT: float | None = 0.10
 # (detection, fusion), tens for parsing telemetry.  Sensing delay is the
 # capture/acquisition time in slots (1 slot = 1 s): ~33 ms camera frame, ~100 ms
 # LiDAR sweep or GNSS fix, ~10 ms for bus-read telemetry.  The default 8 types
-# (the first 8 entries) include LiDAR so that heavy perception data is present.
+# (the first 8 entries) are the paper's 8 sensor types; LiDAR and the
+# other extras are used only when sensor_type_count > 8.
 DEFAULT_SENSOR_DEFINITIONS: tuple[dict, ...] = (
     {
         "name": "Front Camera",
@@ -104,11 +118,11 @@ DEFAULT_SENSOR_DEFINITIONS: tuple[dict, ...] = (
         "nominal_data_size_bits": 10_000.0,
     },
     {
-        "name": "LiDAR Point Cloud",
-        "priority_weight": 2.8,
-        "cpu_cycles_per_bit": 800.0,
-        "sensing_delay_slots": 0.1,
-        "nominal_data_size_bits": 10_000_000.0,
+        "name": "Ambient Weather",
+        "priority_weight": 1.2,
+        "cpu_cycles_per_bit": 10.0,
+        "sensing_delay_slots": 0.01,
+        "nominal_data_size_bits": 1_000.0,
     },
     {
         "name": "Fuel Level",
@@ -118,11 +132,11 @@ DEFAULT_SENSOR_DEFINITIONS: tuple[dict, ...] = (
         "nominal_data_size_bits": 250.0,
     },
     {
-        "name": "Ambient Weather",
-        "priority_weight": 1.2,
-        "cpu_cycles_per_bit": 10.0,
-        "sensing_delay_slots": 0.01,
-        "nominal_data_size_bits": 1_000.0,
+        "name": "LiDAR Point Cloud",
+        "priority_weight": 2.8,
+        "cpu_cycles_per_bit": 800.0,
+        "sensing_delay_slots": 0.1,
+        "nominal_data_size_bits": 10_000_000.0,
     },
     {
         "name": "Brake System Status",
@@ -213,7 +227,8 @@ DEFAULT_GRADIENT_STEPS: int = 1
 # TD3 exploration, target-policy smoothing, and experiment-management defaults.
 # The action-noise default is lowered from the earlier 0.20 to 0.10 so the
 # CLI can directly compare 0.05 and 0.10 smoke/tuning runs.
-DEFAULT_ACTION_NOISE_SIGMA: float = 0.05
+# Doubled from 0.05 when the action box widened from [0, 1] to [-1, 1].
+DEFAULT_ACTION_NOISE_SIGMA: float = 0.10
 DEFAULT_TARGET_POLICY_NOISE: float = 0.20
 DEFAULT_TARGET_NOISE_CLIP: float = 0.30
 DEFAULT_TENSORBOARD_LOG_DIRECTORY: str = "results/tensorboard"
@@ -238,9 +253,12 @@ DEFAULT_PPO_N_EPOCHS: int = 10
 DEFAULT_PPO_GAMMA: float = 0.99
 DEFAULT_PPO_GAE_LAMBDA: float = 0.95
 DEFAULT_PPO_CLIP_RANGE: float = 0.20
-DEFAULT_PPO_ENT_COEF: float = 0.0
+DEFAULT_PPO_ENT_COEF: float = 0.001
 DEFAULT_PPO_VF_COEF: float = 0.5
 DEFAULT_PPO_MAX_GRAD_NORM: float = 0.5
+# Initial log std of PPO's Gaussian policy.  SB3's default 0.0 (std 1) spans the
+# whole [-1, 1] action box, so early actions are mostly saturated noise.
+DEFAULT_PPO_LOG_STD_INIT: float = -1.0
 DEFAULT_PPO_TENSORBOARD_LOG_DIRECTORY: str = "results/tensorboard_ppo"
 DEFAULT_PPO_MONITOR_LOG_DIRECTORY: str = "results/monitor_ppo"
 DEFAULT_PPO_CHECKPOINT_FREQUENCY_STEPS: int = 100_000
