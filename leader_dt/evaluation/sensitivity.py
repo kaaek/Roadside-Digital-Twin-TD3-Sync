@@ -68,21 +68,23 @@ class SensitivityEvaluator:
             return replace(config, communication=replace(config.communication, **{field_name: parameter_value}))
         if name.startswith("road."):
             field_name = name.split(".", 1)[1]
-            return replace(config, road=replace(config.road, **{field_name: parameter_value}))
+            updated_config = replace(config, road=replace(config.road, **{field_name: parameter_value}))
+            # A new speed changes when the leader exits Zone B, so the horizon follows.
+            return updated_config.with_horizon_at_leader_exit()
         if name.startswith("data_generation."):
             field_name = name.split(".", 1)[1]
             return replace(config, data_generation=replace(config.data_generation, **{field_name: parameter_value}))
         if name == "zone_size_meter":
-            center_meter = 0.5 * (config.road.defective_zone_start_meter + config.road.defective_zone_end_meter)
-            half_size_meter = float(parameter_value) / 2.0
+            # The leader still enters at the zone start; the horizon becomes its exit slot.
+            start_meter = config.road.defective_zone_start_meter
             return replace(
                 config,
                 road=replace(
                     config.road,
-                    defective_zone_start_meter=center_meter - half_size_meter,
-                    defective_zone_end_meter=center_meter + half_size_meter,
+                    defective_zone_end_meter=start_meter + float(parameter_value),
+                    lane_length_meter=max(config.road.lane_length_meter, start_meter + float(parameter_value)),
                 ),
-            )
+            ).with_horizon_at_leader_exit()
         raise ValueError(f"Unsupported sensitivity parameter: {parameter_name}")
 
     def _normalize_parameter_name(self, parameter_name: str) -> str:

@@ -89,6 +89,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--ent-coef", type=float, default=training_defaults.ent_coef)
     parser.add_argument("--vf-coef", type=float, default=training_defaults.vf_coef)
     parser.add_argument("--max-grad-norm", type=float, default=training_defaults.max_grad_norm)
+    parser.add_argument("--log-std-init", type=float, default=training_defaults.log_std_init)
     parser.add_argument("--tensorboard-log-dir", type=str, default=training_defaults.tensorboard_log_directory)
     parser.add_argument("--monitor-log-dir", type=str, default=training_defaults.monitor_log_directory)
     parser.add_argument(
@@ -114,6 +115,7 @@ def build_training_config(args: argparse.Namespace) -> PpoTrainingConfig:
         ent_coef=args.ent_coef,
         vf_coef=args.vf_coef,
         max_grad_norm=args.max_grad_norm,
+        log_std_init=args.log_std_init,
         tensorboard_log_directory=args.tensorboard_log_dir,
         monitor_log_directory=args.monitor_log_dir,
         checkpoint_frequency_steps=args.checkpoint_frequency_steps,
@@ -286,6 +288,7 @@ def main() -> None:
     model = trainer.build_model()
 
     best_mean_reward = float("-inf")
+    best_penalized_score = float("inf")
     best_timestep = 0
     evaluations_without_improvement = 0
     trained_timesteps = 0
@@ -335,8 +338,12 @@ def main() -> None:
         penalized_score = float(metric_mean_dictionary["penalized_score_float"])
         elapsed_seconds = time.time() - start_time
 
-        improved = mean_reward > best_mean_reward + convergence_config.minimum_reward_improvement_float
+        # Keep the checkpoint with the lowest penalized score: weighted AoI plus the
+        # count-based violation penalties.  This tracks the paper's objective (4a)
+        # under constraints (4b) and (4e) directly; the shaped reward does not.
+        improved = penalized_score < best_penalized_score - 1.0e-9
         if improved:
+            best_penalized_score = penalized_score
             best_mean_reward = mean_reward
             best_timestep = trained_timesteps
             evaluations_without_improvement = 0
@@ -368,6 +375,7 @@ def main() -> None:
             "terminal_cpu_violation_count_integer": terminal_cpu_violations,
             "penalized_score_float": penalized_score,
             "best_mean_episode_return_float": best_mean_reward,
+            "best_penalized_score_float": best_penalized_score,
             "best_timestep": best_timestep,
             "evaluations_without_improvement": evaluations_without_improvement,
             "elapsed_seconds": elapsed_seconds,
@@ -398,7 +406,7 @@ def main() -> None:
             f"freshness_violations={freshness_violations:.3f}, "
             f"terminal_cpu_violations={terminal_cpu_violations:.3f}, "
             f"penalized_score={penalized_score:.3f}, "
-            f"best_reward={best_mean_reward:.3f} at {best_timestep:,}, "
+            f"best_penalized_score={best_penalized_score:.3f} at {best_timestep:,}, "
             f"patience={evaluations_without_improvement}/"
             f"{convergence_config.patience_evaluation_count}, "
             f"status={improvement_text}, "
@@ -417,7 +425,7 @@ def main() -> None:
         exhausted_patience = evaluations_without_improvement >= convergence_config.patience_evaluation_count
         if reached_minimum_training and exhausted_patience:
             print(
-                "Stopping early: evaluation reward did not improve for "
+                "Stopping early: evaluation penalized score did not improve for "
                 f"{convergence_config.patience_evaluation_count} evaluations "
                 f"after the minimum training budget of "
                 f"{convergence_config.minimum_training_timesteps:,} timesteps.",

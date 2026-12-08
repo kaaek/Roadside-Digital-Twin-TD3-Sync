@@ -1,7 +1,8 @@
 """Configuration dataclasses for the simulator."""
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import math
+from dataclasses import dataclass, field, replace
 from leader_dt import constants
 
 @dataclass(frozen=True)
@@ -47,6 +48,20 @@ class SimulationConfig:
     road: RoadConfig = field(default_factory=RoadConfig)
     data_generation: DataGenerationConfig = field(default_factory=DataGenerationConfig)
     random_seed: int | None = None
+
+    def leader_exit_slot(self) -> int:
+        """Slot T_exit at which the leader leaves Zone B.
+
+        The leader starts at the zone entry and drives at the nominal speed, so
+        T_exit = ceil(zone length / (v * zeta)).
+        """
+        zone_length_meter = self.road.defective_zone_end_meter - self.road.defective_zone_start_meter
+        meters_per_slot = self.road.vehicle_speed_meter_per_second * self.system.slot_duration_seconds
+        return int(math.ceil(zone_length_meter / meters_per_slot - 1.0e-9))
+
+    def with_horizon_at_leader_exit(self) -> "SimulationConfig":
+        """Return a copy whose horizon |T| equals the leader's exit slot T_exit."""
+        return replace(self, system=replace(self.system, time_horizon_slots=self.leader_exit_slot()))
 
 @dataclass(frozen=True)
 class Td3TrainingConfig:
@@ -110,6 +125,7 @@ class PpoTrainingConfig:
     ent_coef: float = constants.DEFAULT_PPO_ENT_COEF
     vf_coef: float = constants.DEFAULT_PPO_VF_COEF
     max_grad_norm: float = constants.DEFAULT_PPO_MAX_GRAD_NORM
+    log_std_init: float = constants.DEFAULT_PPO_LOG_STD_INIT
     tensorboard_log_directory: str = constants.DEFAULT_PPO_TENSORBOARD_LOG_DIRECTORY
     monitor_log_directory: str = constants.DEFAULT_PPO_MONITOR_LOG_DIRECTORY
     checkpoint_frequency_steps: int = constants.DEFAULT_PPO_CHECKPOINT_FREQUENCY_STEPS
