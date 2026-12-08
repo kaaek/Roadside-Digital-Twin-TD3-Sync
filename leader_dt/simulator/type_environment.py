@@ -53,19 +53,30 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
     Global: time progress t / T, CPU backlog / slot capacity (clipped),
     drainable margin (CPU capacity left before T_exit minus backlog) / total capacity.
 
+    ``lookahead_slots = L > 0`` appends, per sensor type, the quality of its best
+    upload in each of the next L slots (1 - reset value / 1.5, 0 if none), from the
+    known vehicle motion and the expected data size: the information MPC plans
+    with.  Imitation of MPC needs it (L = 4 recommended).
+
     Evaluation wrappers call the ``*_for(mode)`` methods, so models trained in
-    either mode can be evaluated in the same environment instance.
+    either mode, and with any lookahead, can be evaluated in the same environment.
     """
 
-    def __init__(self, simulation_config: SimulationConfig | None = None, action_mode: str = "type") -> None:
+    def __init__(
+        self,
+        simulation_config: SimulationConfig | None = None,
+        action_mode: str = "type",
+        lookahead_slots: int = 0,
+    ) -> None:
         super().__init__(simulation_config)
         if action_mode not in ACTION_MODES:
             raise ValueError(f"action_mode must be one of {ACTION_MODES}")
         if self.scenario.sensor_type_count > MAX_SENSOR_TYPES:
             raise ValueError(f"At most {MAX_SENSOR_TYPES} sensor types are supported.")
         self.action_mode = action_mode
+        self.lookahead_slots = int(lookahead_slots)
         self.action_space = spaces.Discrete(MAX_SENSOR_TYPES + 1)
-        dimension = MAX_SENSOR_TYPES * PER_TYPE_FEATURE_COUNT + GLOBAL_FEATURE_COUNT
+        dimension = MAX_SENSOR_TYPES * (PER_TYPE_FEATURE_COUNT + self.lookahead_slots) + GLOBAL_FEATURE_COUNT
         self.observation_space = spaces.Box(low=0.0, high=1.0, shape=(dimension,), dtype=np.float32)
         self._candidate_cache = None
 
@@ -155,7 +166,48 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
     def _build_observation(self) -> np.ndarray:
         return self.build_observation_for(self.action_mode)
 
-    def build_observation_for(self, mode: str) -> np.ndarray:
+    @staticmethod
+    def lookahead_slots_for_observation_size(observation_size: int) -> int:
+        """Recover the lookahead length a model was trained with from its observation size."""
+        lookahead = (int(observation_size) - GLOBAL_FEATURE_COUNT) // MAX_SENSOR_TYPES - PER_TYPE_FEATURE_COUNT
+        if lookahead < 0 or MAX_SENSOR_TYPES * (PER_TYPE_FEATURE_COUNT + lookahead) + GLOBAL_FEATURE_COUNT != observation_size:
+            raise ValueError(f"Observation size {observation_size} does not match SensorTypeSchedulingEnv.")
+        return lookahead
+
+    def _forecast_upload_quality(self, lookahead_slots: int) -> np.ndarray:
+        """Per type and future slot k = 1..L: quality of its best upload, 1 - reset / 1.5 (0 = none).
+
+        Uses the known vehicle motion and the expected data size, i.e. the same
+        information MPC plans with.
+        """
+        config = self.simulation_config
+        scenario = self.scenario
+        dynamics = self.dynamics
+        eta = config.system.accuracy_threshold
+        slot_seconds = config.system.slot_duration_seconds
+        data = config.data_generation
+        type_by_pair = scenario.sensor_type_index_array_by_pair()
+        nominal = np.array([sensor.nominal_data_size_bits for sensor in scenario.sensor_types])
+        expected_size = nominal[type_by_pair] * 0.5 * (data.low_multiplier + data.high_multiplier)
+        sensing_delay = scenario.sensing_delay_slots_array_by_pair()
+        quality = np.zeros((scenario.sensor_type_count, lookahead_slots))
+        for k in range(1, lookahead_slots + 1):
+            if self.state.time_slot_index + k >= config.system.time_horizon_slots:
+                break
+            future = self.state.copy()
+            future.time_slot_index = self.state.time_slot_index + k
+            future.vehicle_positions_meter_array = (
+                self.state.vehicle_positions_meter_array + scenario.vehicle_speed_meter_per_second_array * slot_seconds * k
+            )
+            future.pending_sample_size_bits_array = expected_size.copy()
+            rate = dynamics.compute_uplink_rate_array_by_pair(future)
+            for pair in dynamics.get_feasible_pair_indices(future):
+                reset_value = sensing_delay[pair] + eta * expected_size[pair] / (rate[pair] * slot_seconds)
+                sensor_type = type_by_pair[pair]
+                quality[sensor_type, k - 1] = max(quality[sensor_type, k - 1], 1.0 - reset_value / 1.5)
+        return quality
+
+    def build_observation_for(self, mode: str, lookahead_slots: int | None = None) -> np.ndarray:
         config = self.simulation_config
         system = config.system
         tau = float(system.freshness_threshold_slots)
@@ -172,8 +224,12 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
         ) if feasible else np.zeros(type_count)
         exit_slots = last_carrier_exit_slots_by_sensor_type(self)
         index_scale = np.log1p(float(np.max(weights)) * (3.0 * tau + 1.0) * (3.0 * tau + 2.0))
-        features = np.zeros((MAX_SENSOR_TYPES, PER_TYPE_FEATURE_COUNT), dtype=np.float64)
+        lookahead = self.lookahead_slots if lookahead_slots is None else int(lookahead_slots)
+        features = np.zeros((MAX_SENSOR_TYPES, PER_TYPE_FEATURE_COUNT + lookahead), dtype=np.float64)
+        forecast = self._forecast_upload_quality(lookahead) if lookahead else None
         for row, s in enumerate(self._row_order(mode)):
+            if forecast is not None:
+                features[row, PER_TYPE_FEATURE_COUNT:] = forecast[s]
             features[row, 0] = aoi[s] / (3.0 * tau)
             features[row, 1] = weights[s] / float(np.max(weights))
             features[row, 5] = provider_count[s] / 10.0

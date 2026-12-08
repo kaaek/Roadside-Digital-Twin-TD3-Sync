@@ -47,8 +47,8 @@ def _build_teacher(name: str, mpc_window: int):
 
 
 def collect_episode(arguments: tuple) -> dict[str, np.ndarray]:
-    seed, teacher_name, mpc_window, learner_model_path, learner_share, action_mode = arguments
-    environment = SensorTypeSchedulingEnv(SimulationConfig(), action_mode=action_mode)
+    seed, teacher_name, mpc_window, learner_model_path, learner_share, action_mode, lookahead_slots = arguments
+    environment = SensorTypeSchedulingEnv(SimulationConfig(), action_mode=action_mode, lookahead_slots=lookahead_slots)
     teacher = _build_teacher(teacher_name, mpc_window)
     learner = None
     if learner_model_path:
@@ -95,11 +95,12 @@ def main() -> None:
     parser.add_argument("--learner-model", type=str, default=None, help="MaskablePPO .zip for DAgger rounds.")
     parser.add_argument("--learner-share", type=float, default=0.5, help="Share of slots where the learner acts (DAgger).")
     parser.add_argument("--action-mode", choices=["type", "rank"], default="type")
+    parser.add_argument("--lookahead-slots", type=int, default=0, help="Forecast features for the next L slots (4 recommended).")
     parser.add_argument("--output", type=str, required=True)
     args = parser.parse_args()
 
     tasks = [
-        (seed, args.teacher, args.mpc_window, args.learner_model, args.learner_share, args.action_mode)
+        (seed, args.teacher, args.mpc_window, args.learner_model, args.learner_share, args.action_mode, args.lookahead_slots)
         for seed in range(args.seed_start, args.seed_start + args.episodes)
     ]
     started = time.time()

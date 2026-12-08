@@ -99,3 +99,14 @@ def test_rank_action_zero_is_the_whittle_index_policy():
     rank_aoi, _ = run_episode(environment, AlwaysTopRank(), seed=7)
     index_aoi, _ = run_episode(SensorTypeSchedulingEnv(short_config()), WhittleIndexPolicy(), seed=7)
     assert rank_aoi == pytest.approx(index_aoi)
+
+
+def test_lookahead_features_extend_the_observation():
+    environment = SensorTypeSchedulingEnv(short_config(), action_mode="rank", lookahead_slots=4)
+    observation, _ = environment.reset(seed=11)
+    assert observation.shape == environment.observation_space.shape
+    assert SensorTypeSchedulingEnv.lookahead_slots_for_observation_size(observation.shape[0]) == 4
+    assert SensorTypeSchedulingEnv.lookahead_slots_for_observation_size(
+        SensorTypeSchedulingEnv(short_config()).observation_space.shape[0]
+    ) == 0
+    assert observation.min() >= 0.0 and observation.max() <= 1.0

@@ -32,6 +32,7 @@ def main() -> None:
     parser.add_argument("--evaluation-episodes", type=int, default=30)
     parser.add_argument("--evaluation-seed-start", type=int, default=10_000)
     parser.add_argument("--action-mode", choices=["type", "rank"], default="type", help="Must match the dataset.")
+    parser.add_argument("--lookahead-slots", type=int, default=0, help="Must match the dataset.")
     parser.add_argument("--output", type=str, required=True)
     args = parser.parse_args()
 
@@ -54,7 +55,12 @@ def main() -> None:
     print(f"{len(actions)} states ({(~validation).sum()} train / {validation.sum()} validation) from {len(unique_seeds)} episodes")
 
     torch.manual_seed(args.seed)
-    vec_env = build_vec_env(1, args.seed, args.action_mode)
+    vec_env = build_vec_env(1, args.seed, args.action_mode, args.lookahead_slots)
+    if vec_env.observation_space.shape[0] != observations.shape[1]:
+        raise SystemExit(
+            f"Dataset observations have {observations.shape[1]} values but the environment has "
+            f"{vec_env.observation_space.shape[0]}: check --lookahead-slots."
+        )
     model = build_model(vec_env, seed=args.seed)
     policy = model.policy
     optimizer = torch.optim.Adam(policy.parameters(), lr=args.learning_rate)
