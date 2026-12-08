@@ -23,11 +23,26 @@ from leader_dt.baselines.greedy import GreedyMaxAoiPolicy, GreedyWeightedAoiPoli
 from leader_dt.baselines.no_refresh import NoRefreshPolicy
 from leader_dt.baselines.random_policy import RandomPolicy
 from leader_dt.config import SimulationConfig
-from leader_dt.simulator.environment import LeaderSynchronizationEnv
+from leader_dt.baselines.index_policy import WhittleIndexPolicy
+from leader_dt.simulator.type_environment import SensorTypeSchedulingEnv
 
 
-def build_policy(policy_name: str, td3_model_path: str | None, ppo_model_path: str | None):
+def build_policy(policy_name: str, td3_model_path: str | None, ppo_model_path: str | None, maskppo_model_path: str | None = None, mpc_window: int = 8):
     name = policy_name.lower()
+    if name == "whittle":
+        return WhittleIndexPolicy()
+    if name == "mpc":
+        from leader_dt.optimization.milp_policies import MpcPolicy
+        return MpcPolicy(window_slots=mpc_window)
+    if name == "milp":
+        from leader_dt.optimization.milp_policies import MilpOraclePolicy
+        return MilpOraclePolicy()
+    if name == "maskppo":
+        if maskppo_model_path is None:
+            raise ValueError("--maskppo-model-path is required for MaskablePPO diagnostics.")
+        from sb3_contrib import MaskablePPO
+        from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
+        return MaskablePpoPolicyWrapper(MaskablePPO.load(maskppo_model_path, device="cpu"))
     if name == "greedy":
         return GreedyWeightedAoiPolicy()
     if name == "proximity":
@@ -61,7 +76,7 @@ def diagnose(policy, simulation_config: SimulationConfig, seeds: range) -> dict[
     cpu_backlog_slots_list, freshness_violation_list = [], []
     slot_cpu_capacity_cycles = simulation_config.system.leader_cpu_frequency_cycles_per_second * simulation_config.system.slot_duration_seconds
     for seed in seeds:
-        env = LeaderSynchronizationEnv(replace(simulation_config, random_seed=seed))
+        env = SensorTypeSchedulingEnv(replace(simulation_config, random_seed=seed))
         env.reset(seed=seed)
         weighted_aoi_sum = 0.0
         done = False
@@ -104,9 +119,11 @@ def diagnose(policy, simulation_config: SimulationConfig, seeds: range) -> dict[
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--policies", type=str, default="greedy,proximity,maxaoi,random")
+    parser.add_argument("--policies", type=str, default="greedy,proximity,maxaoi,whittle,random")
     parser.add_argument("--td3-model-path", type=str, default=None)
     parser.add_argument("--ppo-model-path", type=str, default=None)
+    parser.add_argument("--maskppo-model-path", type=str, default=None)
+    parser.add_argument("--mpc-window", type=int, default=8)
     parser.add_argument("--seed-start", type=int, default=50000)
     parser.add_argument("--trials", type=int, default=30)
     parser.add_argument("--vehicle-count", type=int, default=None)
@@ -122,7 +139,7 @@ def main() -> None:
         f"{'CPUbusy':>8} {'Backlog':>8} {'TermCPU':>8} {'Fresh/slot':>11} {'Idle':>6}"
     )
     for policy_name in [name.strip() for name in args.policies.split(",") if name.strip()]:
-        result = diagnose(build_policy(policy_name, args.td3_model_path, args.ppo_model_path), simulation_config, seeds)
+        result = diagnose(build_policy(policy_name, args.td3_model_path, args.ppo_model_path, args.maskppo_model_path, args.mpc_window), simulation_config, seeds)
         print(
             f"{policy_name:<12} {result['average_weighted_aoi']:>7.2f} {result['failed_upload_share']:>8.0%} "
             f"{result['mean_distance_rank']:>9.2f} {result['unreachable_pick_share']:>12.0%} "

@@ -50,10 +50,11 @@ class SensitivityEvaluator:
         return results
 
     def make_environment_factory(self, simulation_config: SimulationConfig):
-        from leader_dt.simulator.environment import LeaderSynchronizationEnv
+        from leader_dt.simulator.type_environment import SensorTypeSchedulingEnv
 
-        def environment_factory() -> LeaderSynchronizationEnv:
-            return LeaderSynchronizationEnv(simulation_config)
+        # Same dynamics as LeaderSynchronizationEnv; accepts every policy's actions.
+        def environment_factory() -> SensorTypeSchedulingEnv:
+            return SensorTypeSchedulingEnv(simulation_config)
 
         return environment_factory
 

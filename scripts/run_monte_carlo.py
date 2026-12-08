@@ -22,7 +22,7 @@ from leader_dt.evaluation.monte_carlo import MonteCarloEvaluator
 from leader_dt.evaluation.policy_factory import build_policy_dictionary, model_path_metadata
 from leader_dt.evaluation.reporting import ReportWriter
 from leader_dt.plotting.comparison_plots import plot_monte_carlo_comparison_bar, plot_policy_consistency_distribution
-from leader_dt.simulator.environment import LeaderSynchronizationEnv
+from leader_dt.simulator.type_environment import SensorTypeSchedulingEnv
 
 def main() -> None:
     """Run Monte Carlo evaluation and save metrics, plots, and a report."""
@@ -47,6 +47,16 @@ def main() -> None:
         default=None,
         help="Optional Stable-Baselines3 PPO checkpoint path, or comma-separated paths (one per training seed).",
     )
+    parser.add_argument(
+        "--maskppo-model-path",
+        type=str,
+        default=None,
+        help="Optional MaskablePPO (sensor-type action) checkpoint path, or comma-separated paths.",
+    )
+    parser.add_argument("--include-mpc", action="store_true", help="Also evaluate the rolling-horizon MILP policy.")
+    parser.add_argument("--mpc-window", type=int, default=8)
+    parser.add_argument("--include-milp", action="store_true", help="Also evaluate the offline MILP optimum (benchmark).")
+    parser.add_argument("--milp-time-limit", type=float, default=60.0)
     parser.add_argument("--output-dir", type=str, default="results/metrics")
     parser.add_argument(
         "--greedy-lambda-cpu",
@@ -65,8 +75,10 @@ def main() -> None:
     simulation_config = SimulationConfig(random_seed=args.seed_start)
     monte_carlo_config = MonteCarloConfig(trial_count=args.trials, seed_start=args.seed_start)
 
-    def environment_factory() -> LeaderSynchronizationEnv:
-        return LeaderSynchronizationEnv(simulation_config)
+    # SensorTypeSchedulingEnv has the same dynamics and metrics as LeaderSynchronizationEnv
+    # and accepts every policy's actions, so all policies run in it on the same scenarios.
+    def environment_factory() -> SensorTypeSchedulingEnv:
+        return SensorTypeSchedulingEnv(simulation_config)
 
     evaluator = MonteCarloEvaluator(trial_count=monte_carlo_config.trial_count, seed_start=monte_carlo_config.seed_start)
     results = evaluator.evaluate_policy_dictionary(
@@ -77,6 +89,11 @@ def main() -> None:
             # include_random_policy=True,
             greedy_lambda_cpu=args.greedy_lambda_cpu,
             greedy_requested_accuracy_fraction=args.greedy_requested_accuracy_fraction,
+            maskppo_model_path=args.maskppo_model_path,
+            include_mpc=args.include_mpc,
+            mpc_window_slots=args.mpc_window,
+            include_milp=args.include_milp,
+            milp_time_limit_seconds=args.milp_time_limit,
         ),
         environment_factory,
     )

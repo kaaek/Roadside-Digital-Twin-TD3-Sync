@@ -6,7 +6,8 @@ import re
 from typing import Any
 
 from leader_dt import constants
-from leader_dt.baselines.greedy import GreedyWeightedAoiPolicy, ProximityGreedyPolicy
+from leader_dt.baselines.greedy import GreedyMaxAoiPolicy, GreedyWeightedAoiPolicy, ProximityGreedyPolicy
+from leader_dt.baselines.index_policy import WhittleIndexPolicy
 from leader_dt.evaluation.monte_carlo import TrainedModelGroup
 
 _TRAINING_SEED_PATTERN = re.compile(r"seed_(\d+)")
@@ -63,6 +64,11 @@ def build_policy_dictionary(
     ppo_model_path: str | None = None,
     greedy_lambda_cpu: float = constants.DEFAULT_GREEDY_CPU_LAMBDA,
     greedy_requested_accuracy_fraction: float = constants.DEFAULT_GREEDY_REQUESTED_ACCURACY_FRACTION,
+    maskppo_model_path: str | None = None,
+    include_mpc: bool = False,
+    mpc_window_slots: int = 8,
+    include_milp: bool = False,
+    milp_time_limit_seconds: float = 60.0,
 ) -> dict[str, Any]:
     """Create policy dictionaries for Monte Carlo and sensitivity evaluation.
 
@@ -73,6 +79,12 @@ def build_policy_dictionary(
             comma-separated list of paths (one per training seed) that are
             evaluated on the same scenarios and pooled into one "TD3" result.
         ppo_model_path: Optional PPO checkpoint path or comma-separated list.
+        maskppo_model_path: Optional MaskablePPO (sensor-type action) checkpoint
+            path or comma-separated list.  Evaluate it with SensorTypeSchedulingEnv.
+        include_mpc: Add the rolling-horizon MILP policy (about 0.1 s per slot).
+        mpc_window_slots: MPC planning window in slots.
+        include_milp: Add the offline MILP optimum (full knowledge; the benchmark,
+            not a deployable policy).  Takes up to ``milp_time_limit_seconds`` per episode.
         greedy_lambda_cpu: CPU penalty coefficient for the Greedy baseline.
         greedy_requested_accuracy_fraction: Accuracy fraction requested by the
             Greedy baseline.
@@ -96,7 +108,18 @@ def build_policy_dictionary(
             lambda_cpu=greedy_lambda_cpu,
             requested_accuracy_fraction=greedy_requested_accuracy_fraction,
         ),
+        "Max-AoI Greedy": GreedyMaxAoiPolicy(),
+        "Whittle Index": WhittleIndexPolicy(),
     }
+
+    if include_mpc:
+        from leader_dt.optimization.milp_policies import MpcPolicy
+
+        policy_dictionary["MPC"] = MpcPolicy(window_slots=mpc_window_slots)
+    if include_milp:
+        from leader_dt.optimization.milp_policies import MilpOraclePolicy
+
+        policy_dictionary["MILP Optimum"] = MilpOraclePolicy(time_limit_seconds=milp_time_limit_seconds)
 
     if resolved_td3_model_path is not None:
         from stable_baselines3 import TD3
@@ -109,6 +132,12 @@ def build_policy_dictionary(
         from leader_dt.rl.wrappers import PpoPolicyWrapper
 
         policy_dictionary["PPO"] = _load_model_policy(PPO, PpoPolicyWrapper, ppo_model_path)
+
+    if maskppo_model_path is not None:
+        from sb3_contrib import MaskablePPO
+        from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
+
+        policy_dictionary["MaskablePPO"] = _load_model_policy(MaskablePPO, MaskablePpoPolicyWrapper, maskppo_model_path)
 
     return policy_dictionary
 

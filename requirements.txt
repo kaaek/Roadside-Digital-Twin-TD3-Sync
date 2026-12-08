@@ -4,8 +4,10 @@ stable-baselines3>=2.3
 torch>=2.0
 matplotlib>=3.7
 pytest>=8.0
+scipy>=1.11
+sb3-contrib>=2.3
 
 z3-solver>=4.12
 
 tensorboard>=2.14
-SciencePlots>=2.1
+SciencePlots>=2.1

@@ -47,7 +47,9 @@ class StableBaselinesPolicyWrapper:
     def select_action(self, environment: LeaderSynchronizationEnv) -> np.ndarray:
         """Predict one action from the current simulator observation."""
         base_environment = unwrap_leader_environment(environment)
-        observation = base_environment._build_observation()
+        # Always the feature-weight observation these models were trained on, even
+        # inside SensorTypeSchedulingEnv, which overrides _build_observation.
+        observation = LeaderSynchronizationEnv._build_observation(base_environment)
         action_array, _ = self.model.predict(observation, deterministic=self.deterministic)
         return np.asarray(action_array, dtype=np.float32)
 
@@ -58,3 +60,21 @@ class Td3PolicyWrapper(StableBaselinesPolicyWrapper):
 
 class PpoPolicyWrapper(StableBaselinesPolicyWrapper):
     """Named wrapper for PPO policies."""
+
+
+class MaskablePpoPolicyWrapper:
+    """Expose an ``sb3_contrib.MaskablePPO`` model trained on ``SensorTypeSchedulingEnv``."""
+
+    def __init__(self, model: Any, deterministic: bool = True) -> None:
+        self.model = model
+        self.deterministic = deterministic
+
+    def select_action(self, environment) -> int:
+        base_environment = unwrap_leader_environment(environment)
+        observation = base_environment._build_observation()
+        action, _ = self.model.predict(
+            observation,
+            action_masks=base_environment.action_masks(),
+            deterministic=self.deterministic,
+        )
+        return int(np.asarray(action).reshape(-1)[0])
