@@ -11,8 +11,12 @@ from leader_dt.plotting.academic_style import apply_academic_plot_style, academi
 
 
 POLICY_STYLE_DICTIONARY = {
-    "Greedy": {"marker": "o", "linestyle": "-", "color": "#0072B2"},
-    "Proximity Greedy": {"marker": "D", "linestyle": ":", "color": "#D55E00"},
+    "CPU-aware Greedy": {"marker": "o", "linestyle": "-", "color": "#0072B2"},
+    "Max-AoI Greedy": {"marker": "v", "linestyle": "-", "color": "#56B4E9"},
+    "Whittle Index": {"marker": "P", "linestyle": "--", "color": "#009E73"},
+    "MPC": {"marker": "X", "linestyle": ":", "color": "#000000"},
+    "Learned (MPC imitation)": {"marker": "*", "linestyle": "-", "color": "#D55E00"},
+    "Proximity Greedy": {"marker": "D", "linestyle": ":", "color": "#E69F00"},
     "TD3": {"marker": "s", "linestyle": "--", "color": "#009E73"},
     "PPO": {"marker": "^", "linestyle": "-.", "color": "#CC79A7"},
 }
@@ -138,4 +142,4 @@ def plot_sensitivity_curves(
     _save_png_and_pdf(fig, path)
     plt.close(fig)
 
-    return path
+    return path

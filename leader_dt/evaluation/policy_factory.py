@@ -66,6 +66,7 @@ def build_policy_dictionary(
     greedy_requested_accuracy_fraction: float = constants.DEFAULT_GREEDY_REQUESTED_ACCURACY_FRACTION,
     maskppo_model_path: str | None = None,
     rankppo_model_path: str | None = None,
+    learned_policy_label: str = "Learned (MPC imitation)",
     include_mpc: bool = False,
     mpc_window_slots: int = 8,
     include_milp: bool = False,
@@ -101,7 +102,7 @@ def build_policy_dictionary(
     )
 
     policy_dictionary: dict[str, Any] = {
-        "Greedy": GreedyWeightedAoiPolicy(
+        "CPU-aware Greedy": GreedyWeightedAoiPolicy(
             lambda_cpu=greedy_lambda_cpu,
             requested_accuracy_fraction=greedy_requested_accuracy_fraction,
         ),
@@ -145,7 +146,7 @@ def build_policy_dictionary(
         from sb3_contrib import MaskablePPO
         from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
 
-        policy_dictionary["Whittle-ranked PPO"] = _load_model_policy(
+        policy_dictionary[learned_policy_label] = _load_model_policy(
             MaskablePPO, partial(MaskablePpoPolicyWrapper, action_mode="rank"), rankppo_model_path
         )
 

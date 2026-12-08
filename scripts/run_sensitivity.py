@@ -74,6 +74,12 @@ def main() -> None:
         default=None,
         help="Optional MaskablePPO trained with --action-mode rank (Whittle-ranked), or comma-separated paths.",
     )
+    parser.add_argument(
+        "--learned-label",
+        type=str,
+        default="Learned (MPC imitation)",
+        help="Display name of the --rankppo-model-path policy (e.g. 'Learned (imitation + PPO)').",
+    )
     parser.add_argument("--include-mpc", action="store_true", help="Also evaluate the rolling-horizon MILP policy.")
     parser.add_argument("--mpc-window", type=int, default=8)
     parser.add_argument("--include-milp", action="store_true", help="Also evaluate the offline MILP optimum (benchmark).")
@@ -107,6 +113,7 @@ def main() -> None:
             greedy_requested_accuracy_fraction=args.greedy_requested_accuracy_fraction,
             maskppo_model_path=args.maskppo_model_path,
             rankppo_model_path=args.rankppo_model_path,
+            learned_policy_label=args.learned_label,
             include_mpc=args.include_mpc,
             mpc_window_slots=args.mpc_window,
             include_milp=args.include_milp,

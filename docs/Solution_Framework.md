@@ -91,3 +91,20 @@ Notes:
   learned policy work as they are.
 - The old feature-weight PPO (`train_ppo_until_convergence.py`) still works and
   is kept as an ablation.
+
+## Reporting
+
+- `run_monte_carlo.py` writes two figures (PNG and PDF): mean weighted AoI with 95%
+  confidence intervals next to violations per episode, and the per-scenario gap to
+  the MILP optimum (when `--include-milp` is used). Policies far off the scale are
+  listed in a note instead of flattening the axis.
+- `scripts/paired_significance.py --metrics <run>/monte_carlo_metrics.json` writes
+  `significance.md` / `.csv`: paired differences, bootstrap 95% CIs, t-test and
+  Wilcoxon p-values, and wins per scenario, against the learned policy.
+- `--learned-label` sets the learned policy's display name (default
+  "Learned (MPC imitation)"; use e.g. "Learned (imitation + PPO)" for a fine-tuned model).
+- Several trained models of the learned policy (one per training seed) can be passed
+  comma-separated to `--rankppo-model-path`; put each in a folder named `seed_<k>` so
+  results are tagged by training seed. Significance tests average them per scenario
+  and report the spread between models.
+
