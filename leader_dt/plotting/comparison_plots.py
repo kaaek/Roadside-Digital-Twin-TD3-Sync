@@ -91,8 +91,8 @@ def plot_monte_carlo_comparison_bar(
         half_width = 1.96 * float(np.std(values, ddof=1)) / np.sqrt(max(len(values), 1)) if len(values) > 1 else 0.0
         color = _policy_color(name)
         aoi_axis.errorbar(mean, position, xerr=half_width, fmt="o", color=color, capsize=3, markersize=5)
-        aoi_axis.annotate(f"{mean:.3f}", (mean + half_width, position), xytext=(7, 5), textcoords="offset points",
-                          va="bottom", fontsize=8, color=color)
+        aoi_axis.annotate(f"{mean:.3f}", (mean, position), xytext=(0, 6), textcoords="offset points",
+                          ha="center", va="bottom", fontsize=8, color=color)
         violations = _trial_values(results[name], "freshness_violation_count_integer")
         violation_axis.barh(position, float(np.mean(violations)), color=color, alpha=0.8, height=0.55)
         violation_axis.annotate(f"{np.mean(violations):.1f}", (float(np.mean(violations)), position), xytext=(3, 0),
@@ -103,9 +103,9 @@ def plot_monte_carlo_comparison_bar(
     aoi_axis.set_yticks(positions)
     aoi_axis.set_yticklabels(shown)
     aoi_axis.set_xlabel(ylabel or "Weighted AoI (slots), mean ± 95% CI")
-    aoi_axis.margins(x=0.22)
+    aoi_axis.margins(x=0.12)
     violation_axis.set_xlabel("Violations / episode")
-    violation_axis.margins(x=0.2)
+    violation_axis.margins(x=0.3)
     trial_count = len(_trial_values(results[shown[0]], metric_name))
     figure.suptitle(title or f"Policy comparison on {trial_count} test scenarios", fontsize=11)
     note = _hidden_note(results, hidden, metric_name)
