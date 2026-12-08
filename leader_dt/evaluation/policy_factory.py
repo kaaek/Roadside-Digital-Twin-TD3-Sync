@@ -65,6 +65,7 @@ def build_policy_dictionary(
     greedy_lambda_cpu: float = constants.DEFAULT_GREEDY_CPU_LAMBDA,
     greedy_requested_accuracy_fraction: float = constants.DEFAULT_GREEDY_REQUESTED_ACCURACY_FRACTION,
     maskppo_model_path: str | None = None,
+    rankppo_model_path: str | None = None,
     include_mpc: bool = False,
     mpc_window_slots: int = 8,
     include_milp: bool = False,
@@ -138,6 +139,15 @@ def build_policy_dictionary(
         from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
 
         policy_dictionary["MaskablePPO"] = _load_model_policy(MaskablePPO, MaskablePpoPolicyWrapper, maskppo_model_path)
+
+    if rankppo_model_path is not None:
+        from functools import partial
+        from sb3_contrib import MaskablePPO
+        from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
+
+        policy_dictionary["Whittle-ranked PPO"] = _load_model_policy(
+            MaskablePPO, partial(MaskablePpoPolicyWrapper, action_mode="rank"), rankppo_model_path
+        )
 
     return policy_dictionary
 

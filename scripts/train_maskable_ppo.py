@@ -36,6 +36,8 @@ def main() -> None:
     parser.add_argument("--eval-frequency-steps", type=int, default=50_000)
     parser.add_argument("--evaluation-episodes", type=int, default=50)
     parser.add_argument("--evaluation-seed-start", type=int, default=10_000)
+    parser.add_argument("--action-mode", choices=["type", "rank"], default="type",
+                        help="type: choose a sensor type; rank: choose among the Whittle-index ranking (0 = Whittle).")
     parser.add_argument("--output-dir", type=str, required=True)
     args = parser.parse_args()
 
@@ -44,7 +46,7 @@ def main() -> None:
     output_dir = Path(args.output_dir)
     (output_dir / "models").mkdir(parents=True, exist_ok=True)
     (output_dir / "metrics").mkdir(parents=True, exist_ok=True)
-    vec_env = build_vec_env(args.n_envs, args.seed)
+    vec_env = build_vec_env(args.n_envs, args.seed, args.action_mode)
     model = build_model(
         vec_env, seed=args.seed, learning_rate=args.learning_rate, n_steps=args.n_steps,
         batch_size=args.batch_size, n_epochs=args.n_epochs, gamma=args.gamma,
@@ -62,7 +64,7 @@ def main() -> None:
 
     def evaluate_and_log(step_count: int) -> None:
         nonlocal best_score
-        metrics = evaluate(model, args.evaluation_seed_start, args.evaluation_episodes)
+        metrics = evaluate(model, args.evaluation_seed_start, args.evaluation_episodes, args.action_mode)
         score = metrics["penalized_score_float"]
         improved = score < best_score - 1.0e-9
         if improved:

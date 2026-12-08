@@ -31,6 +31,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--evaluation-episodes", type=int, default=30)
     parser.add_argument("--evaluation-seed-start", type=int, default=10_000)
+    parser.add_argument("--action-mode", choices=["type", "rank"], default="type", help="Must match the dataset.")
     parser.add_argument("--output", type=str, required=True)
     args = parser.parse_args()
 
@@ -42,6 +43,9 @@ def main() -> None:
     actions = np.concatenate([part["actions"] for part in parts]).astype(np.int64)
     returns = np.concatenate([part["returns"] for part in parts]).astype(np.float32)
     seeds = np.concatenate([part["seeds"] for part in parts])
+    for part in parts:
+        if "action_mode" in part and str(part["action_mode"]) != args.action_mode:
+            raise SystemExit(f"Dataset action mode {part['action_mode']} does not match --action-mode {args.action_mode}.")
     # Split by episode so validation states come from unseen scenarios.
     unique_seeds = np.unique(seeds)
     random_generator = np.random.default_rng(args.seed)
@@ -50,7 +54,7 @@ def main() -> None:
     print(f"{len(actions)} states ({(~validation).sum()} train / {validation.sum()} validation) from {len(unique_seeds)} episodes")
 
     torch.manual_seed(args.seed)
-    vec_env = build_vec_env(1, args.seed)
+    vec_env = build_vec_env(1, args.seed, args.action_mode)
     model = build_model(vec_env, seed=args.seed)
     policy = model.policy
     optimizer = torch.optim.Adam(policy.parameters(), lr=args.learning_rate)
@@ -77,7 +81,7 @@ def main() -> None:
                     optimizer.step()
                 distribution = policy.get_distribution(obs, action_masks=masks[batch])
                 predicted = distribution.distribution.probs.argmax(dim=1)
-            total_loss += float(loss) * len(batch)
+            total_loss += loss.item() * len(batch)
             correct += float((predicted == act).sum())
             count += len(batch)
         return total_loss / max(count, 1), correct / max(count, 1)
@@ -96,7 +100,7 @@ def main() -> None:
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     model.save(str(output_path))
-    metrics = evaluate(model, args.evaluation_seed_start, args.evaluation_episodes)
+    metrics = evaluate(model, args.evaluation_seed_start, args.evaluation_episodes, args.action_mode)
     print(
         f"Saved {output_path}. Evaluation on {args.evaluation_episodes} held-out seeds: "
         f"weighted AoI {metrics['average_weighted_aoi_float']:.3f}, "

@@ -87,3 +87,15 @@ def test_masks_observations_and_uploads_are_valid():
         observation, _, done, _, info = environment.step(action)
         if action != IDLE_ACTION:
             assert info["refresh_success_boolean"]
+
+
+def test_rank_action_zero_is_the_whittle_index_policy():
+    environment = SensorTypeSchedulingEnv(short_config(), action_mode="rank")
+
+    class AlwaysTopRank:
+        def select_action(self, env):
+            return 0 if env.action_masks()[0] else IDLE_ACTION
+
+    rank_aoi, _ = run_episode(environment, AlwaysTopRank(), seed=7)
+    index_aoi, _ = run_episode(SensorTypeSchedulingEnv(short_config()), WhittleIndexPolicy(), seed=7)
+    assert rank_aoi == pytest.approx(index_aoi)

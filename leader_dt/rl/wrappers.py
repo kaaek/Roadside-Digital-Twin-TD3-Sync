@@ -63,18 +63,24 @@ class PpoPolicyWrapper(StableBaselinesPolicyWrapper):
 
 
 class MaskablePpoPolicyWrapper:
-    """Expose an ``sb3_contrib.MaskablePPO`` model trained on ``SensorTypeSchedulingEnv``."""
+    """Expose an ``sb3_contrib.MaskablePPO`` model trained on ``SensorTypeSchedulingEnv``.
 
-    def __init__(self, model: Any, deterministic: bool = True) -> None:
+    ``action_mode`` must be the mode the model was trained in ("type" or "rank").
+    The wrapper returns a pair-level request, so models of both modes (and every
+    other policy) can be evaluated in the same environment.
+    """
+
+    def __init__(self, model: Any, deterministic: bool = True, action_mode: str = "type") -> None:
         self.model = model
         self.deterministic = deterministic
+        self.action_mode = action_mode
 
-    def select_action(self, environment) -> int:
+    def select_action(self, environment):
         base_environment = unwrap_leader_environment(environment)
-        observation = base_environment._build_observation()
+        observation = base_environment.build_observation_for(self.action_mode)
         action, _ = self.model.predict(
             observation,
-            action_masks=base_environment.action_masks(),
+            action_masks=base_environment.action_masks_for(self.action_mode),
             deterministic=self.deterministic,
         )
-        return int(np.asarray(action).reshape(-1)[0])
+        return base_environment.action_to_request(int(np.asarray(action).reshape(-1)[0]), self.action_mode)

@@ -68,6 +68,12 @@ def main() -> None:
         default=None,
         help="Optional MaskablePPO (sensor-type action) checkpoint path, or comma-separated paths.",
     )
+    parser.add_argument(
+        "--rankppo-model-path",
+        type=str,
+        default=None,
+        help="Optional MaskablePPO trained with --action-mode rank (Whittle-ranked), or comma-separated paths.",
+    )
     parser.add_argument("--include-mpc", action="store_true", help="Also evaluate the rolling-horizon MILP policy.")
     parser.add_argument("--mpc-window", type=int, default=8)
     parser.add_argument("--include-milp", action="store_true", help="Also evaluate the offline MILP optimum (benchmark).")
@@ -100,6 +106,7 @@ def main() -> None:
             greedy_lambda_cpu=args.greedy_lambda_cpu,
             greedy_requested_accuracy_fraction=args.greedy_requested_accuracy_fraction,
             maskppo_model_path=args.maskppo_model_path,
+            rankppo_model_path=args.rankppo_model_path,
             include_mpc=args.include_mpc,
             mpc_window_slots=args.mpc_window,
             include_milp=args.include_milp,

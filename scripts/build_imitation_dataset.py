@@ -47,24 +47,24 @@ def _build_teacher(name: str, mpc_window: int):
 
 
 def collect_episode(arguments: tuple) -> dict[str, np.ndarray]:
-    seed, teacher_name, mpc_window, learner_model_path, learner_share = arguments
-    environment = SensorTypeSchedulingEnv(SimulationConfig())
+    seed, teacher_name, mpc_window, learner_model_path, learner_share, action_mode = arguments
+    environment = SensorTypeSchedulingEnv(SimulationConfig(), action_mode=action_mode)
     teacher = _build_teacher(teacher_name, mpc_window)
     learner = None
     if learner_model_path:
         from sb3_contrib import MaskablePPO
         from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
-        learner = MaskablePpoPolicyWrapper(MaskablePPO.load(learner_model_path, device="cpu"))
+        learner = MaskablePpoPolicyWrapper(MaskablePPO.load(learner_model_path, device="cpu"), action_mode=action_mode)
     random_generator = np.random.default_rng(seed + 7919)
     observation, _ = environment.reset(seed=seed)
     observations, masks, actions, rewards = [], [], [], []
     done = False
     while not done:
         mask = environment.action_masks()
-        teacher_action = environment.pair_request_to_sensor_type_action(teacher.select_action(environment))
+        teacher_action = environment.request_to_action(teacher.select_action(environment), action_mode)
         executed_action = teacher_action
         if learner is not None and random_generator.random() < learner_share:
-            executed_action = learner.select_action(environment)
+            executed_action = environment.request_to_action(learner.select_action(environment), action_mode)
         observations.append(observation)
         masks.append(mask)
         actions.append(teacher_action)
@@ -94,11 +94,12 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--learner-model", type=str, default=None, help="MaskablePPO .zip for DAgger rounds.")
     parser.add_argument("--learner-share", type=float, default=0.5, help="Share of slots where the learner acts (DAgger).")
+    parser.add_argument("--action-mode", choices=["type", "rank"], default="type")
     parser.add_argument("--output", type=str, required=True)
     args = parser.parse_args()
 
     tasks = [
-        (seed, args.teacher, args.mpc_window, args.learner_model, args.learner_share)
+        (seed, args.teacher, args.mpc_window, args.learner_model, args.learner_share, args.action_mode)
         for seed in range(args.seed_start, args.seed_start + args.episodes)
     ]
     started = time.time()
@@ -119,7 +120,7 @@ def main() -> None:
     dataset = {key: np.concatenate([episode[key] for episode in episodes]) for key in episodes[0]}
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(output_path, **dataset)
+    np.savez_compressed(output_path, action_mode=np.array(args.action_mode), **dataset)
     episode_aoi = np.array([episode["episode_weighted_aoi"][0] for episode in episodes])
     print(
         f"Saved {len(dataset['actions'])} labelled states from {len(episodes)} episodes to {output_path}. "

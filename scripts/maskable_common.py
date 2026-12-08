@@ -18,24 +18,24 @@ def mask_function(environment):
     return environment.unwrapped.action_masks()
 
 
-def make_training_env(rank: int, seed: int):
+def make_training_env(rank: int, seed: int, action_mode: str = "type"):
     """Factory for one training environment (top-level so SubprocVecEnv can pickle it on Windows)."""
 
     def _init():
         from sb3_contrib.common.wrappers import ActionMasker
         from stable_baselines3.common.monitor import Monitor
 
-        environment = SensorTypeSchedulingEnv(SimulationConfig(random_seed=seed * 1000 + rank))
+        environment = SensorTypeSchedulingEnv(SimulationConfig(random_seed=seed * 1000 + rank), action_mode=action_mode)
         environment.reset(seed=seed * 1000 + rank)
         return ActionMasker(Monitor(environment), mask_function)
 
     return _init
 
 
-def build_vec_env(n_envs: int, seed: int):
+def build_vec_env(n_envs: int, seed: int, action_mode: str = "type"):
     from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
-    factories = [make_training_env(rank, seed) for rank in range(n_envs)]
+    factories = [make_training_env(rank, seed, action_mode) for rank in range(n_envs)]
     if n_envs == 1:
         return DummyVecEnv(factories)
     return SubprocVecEnv(factories)
@@ -66,7 +66,7 @@ def build_model(vec_env, seed: int, learning_rate: float = 3.0e-4, n_steps: int 
     )
 
 
-def evaluate(model, seed_start: int, episodes: int) -> dict[str, float]:
+def evaluate(model, seed_start: int, episodes: int, action_mode: str = "type") -> dict[str, float]:
     """Deterministic evaluation on held-out seeds with the project's metrics."""
     from leader_dt.evaluation.monte_carlo import MonteCarloEvaluator
     from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
@@ -74,7 +74,7 @@ def evaluate(model, seed_start: int, episodes: int) -> dict[str, float]:
     evaluator = MonteCarloEvaluator(trial_count=episodes, seed_start=seed_start)
     result = evaluator.evaluate_policy(
         "MaskablePPO",
-        MaskablePpoPolicyWrapper(model, deterministic=True),
+        MaskablePpoPolicyWrapper(model, deterministic=True, action_mode=action_mode),
         lambda: SensorTypeSchedulingEnv(SimulationConfig()),
     )
     return dict(result.metric_mean_dictionary)

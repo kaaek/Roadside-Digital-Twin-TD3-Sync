@@ -32,6 +32,16 @@ The target for the learned policy: MPC quality (about 3.48, few violations) at
 under 1 ms per decision. MPC executed through sensor-type actions scores the
 same 3.48, so the action space can express it.
 
+## Two action modes
+
+`--action-mode type` (default): the network picks one of the sensor types.
+`--action-mode rank` (hybrid): the refreshable types are ranked by the Whittle-type
+index and the network picks a rank, so action 0 is exactly the Whittle policy.
+MPC's choices are rank 0 in about 70% of slots, rank 1 in 20%, rank 2 in 5%, so
+the network only has to learn when to deviate from the index. Use the same mode
+for the dataset, the pre-training and the PPO run; evaluate rank models with
+`rankppo` / `--rankppo-model-path`.
+
 ## Workflow (PowerShell, from the repo folder, environment active)
 
 Set `--workers` / `--n-envs` to your CPU core count minus one.
@@ -59,6 +69,12 @@ python scripts/train_maskable_ppo.py --seed 1 --timesteps 1000000 --n-envs 7 --o
 
 # 6. Compare everything on the test seeds
 python scripts/diagnose_policy.py --policies maxaoi,whittle,mpc,maskppo --maskppo-model-path results/maskppo_bc_seed1/models/best_maskppo.zip --trials 30
+
+# Hybrid (rank mode): same steps with --action-mode rank
+python scripts/build_imitation_dataset.py --teacher mpc --seed-start 1 --episodes 300 --workers 7 --action-mode rank --output results/imitation/rank_round0.npz
+python scripts/pretrain_imitation.py --datasets results/imitation/rank_round0.npz --epochs 40 --action-mode rank --output results/imitation/rank_bc_round0.zip
+python scripts/train_maskable_ppo.py --seed 1 --timesteps 1000000 --n-envs 7 --action-mode rank --init-model results/imitation/rank_bc_round0.zip --learning-rate 0.0001 --clip-range 0.1 --ent-coef 0.001 --output-dir results/rankppo_bc_seed1
+python scripts/diagnose_policy.py --policies whittle,mpc,rankppo --rankppo-model-path results/rankppo_bc_seed1/models/best_maskppo.zip --trials 30
 
 # 7. Benchmark table with the MILP optimum (slow: up to 2 min per scenario)
 python scripts/run_monte_carlo.py --trials 30 --seed-start 50000 --include-mpc --include-milp --milp-time-limit 120 --maskppo-model-path results/maskppo_bc_seed1/models/best_maskppo.zip --output-dir results/benchmark

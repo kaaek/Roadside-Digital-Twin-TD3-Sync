@@ -27,7 +27,7 @@ from leader_dt.baselines.index_policy import WhittleIndexPolicy
 from leader_dt.simulator.type_environment import SensorTypeSchedulingEnv
 
 
-def build_policy(policy_name: str, td3_model_path: str | None, ppo_model_path: str | None, maskppo_model_path: str | None = None, mpc_window: int = 8):
+def build_policy(policy_name: str, td3_model_path: str | None, ppo_model_path: str | None, maskppo_model_path: str | None = None, mpc_window: int = 8, rankppo_model_path: str | None = None):
     name = policy_name.lower()
     if name == "whittle":
         return WhittleIndexPolicy()
@@ -43,6 +43,12 @@ def build_policy(policy_name: str, td3_model_path: str | None, ppo_model_path: s
         from sb3_contrib import MaskablePPO
         from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
         return MaskablePpoPolicyWrapper(MaskablePPO.load(maskppo_model_path, device="cpu"))
+    if name == "rankppo":
+        if rankppo_model_path is None:
+            raise ValueError("--rankppo-model-path is required for rank-mode MaskablePPO diagnostics.")
+        from sb3_contrib import MaskablePPO
+        from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
+        return MaskablePpoPolicyWrapper(MaskablePPO.load(rankppo_model_path, device="cpu"), action_mode="rank")
     if name == "greedy":
         return GreedyWeightedAoiPolicy()
     if name == "proximity":
@@ -123,6 +129,7 @@ def main() -> None:
     parser.add_argument("--td3-model-path", type=str, default=None)
     parser.add_argument("--ppo-model-path", type=str, default=None)
     parser.add_argument("--maskppo-model-path", type=str, default=None)
+    parser.add_argument("--rankppo-model-path", type=str, default=None)
     parser.add_argument("--mpc-window", type=int, default=8)
     parser.add_argument("--seed-start", type=int, default=50000)
     parser.add_argument("--trials", type=int, default=30)
@@ -139,7 +146,7 @@ def main() -> None:
         f"{'CPUbusy':>8} {'Backlog':>8} {'TermCPU':>8} {'Fresh/slot':>11} {'Idle':>6}"
     )
     for policy_name in [name.strip() for name in args.policies.split(",") if name.strip()]:
-        result = diagnose(build_policy(policy_name, args.td3_model_path, args.ppo_model_path, args.maskppo_model_path, args.mpc_window), simulation_config, seeds)
+        result = diagnose(build_policy(policy_name, args.td3_model_path, args.ppo_model_path, args.maskppo_model_path, args.mpc_window, args.rankppo_model_path), simulation_config, seeds)
         print(
             f"{policy_name:<12} {result['average_weighted_aoi']:>7.2f} {result['failed_upload_share']:>8.0%} "
             f"{result['mean_distance_rank']:>9.2f} {result['unreachable_pick_share']:>12.0%} "
