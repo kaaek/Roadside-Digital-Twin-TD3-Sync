@@ -91,8 +91,8 @@ def plot_monte_carlo_comparison_bar(
         half_width = 1.96 * float(np.std(values, ddof=1)) / np.sqrt(max(len(values), 1)) if len(values) > 1 else 0.0
         color = _policy_color(name)
         aoi_axis.errorbar(mean, position, xerr=half_width, fmt="o", color=color, capsize=3, markersize=5)
-        aoi_axis.annotate(f"{mean:.3f}", (mean + half_width, position), xytext=(4, 0), textcoords="offset points",
-                          va="center", fontsize=8, color=color)
+        aoi_axis.annotate(f"{mean:.3f}", (mean + half_width, position), xytext=(7, 5), textcoords="offset points",
+                          va="bottom", fontsize=8, color=color)
         violations = _trial_values(results[name], "freshness_violation_count_integer")
         violation_axis.barh(position, float(np.mean(violations)), color=color, alpha=0.8, height=0.55)
         violation_axis.annotate(f"{np.mean(violations):.1f}", (float(np.mean(violations)), position), xytext=(3, 0),
@@ -132,14 +132,16 @@ def plot_policy_consistency_distribution(
     results = monte_carlo_result_dictionary
     shown, hidden = _shown_and_hidden(results, metric_name, outlier_factor)
     has_optimum = OPTIMUM_POLICY_NAME in results
+    scenario_count = min(len(result.per_trial_metric_list) for result in results.values())
     if has_optimum:
         optimum = _trial_values(results[OPTIMUM_POLICY_NAME], metric_name)
         shown = [name for name in shown if name != OPTIMUM_POLICY_NAME]
     data = []
     for name in shown:
-        values = _trial_values(results[name], metric_name)
+        # A policy evaluated with several trained models is averaged per scenario.
+        values = _per_scenario(_trial_values(results[name], metric_name), scenario_count)
         if has_optimum:
-            values = 100.0 * (_per_scenario(values, optimum.size) / optimum - 1.0)
+            values = 100.0 * (values / optimum - 1.0)
         data.append(values)
     positions = np.arange(len(shown))[::-1]
     figure, axis = plt.subplots(figsize=(6.3, 0.42 * len(shown) + 1.3))
