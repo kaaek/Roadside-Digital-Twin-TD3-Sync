@@ -33,7 +33,8 @@ PER_TYPE_FEATURE_COUNT: int = 8
 GLOBAL_FEATURE_COUNT: int = 3
 
 
-ACTION_MODES: tuple[str, ...] = ("type", "rank")
+ACTION_MODES: tuple[str, ...] = ("type", "rank", "drank")
+RANKED_MODES: tuple[str, ...] = ("rank", "drank")
 
 
 class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
@@ -44,6 +45,9 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
     types are ranked by their index, and action k refreshes the k-th ranked type,
     so action 0 is exactly the Whittle index policy.  The observation lists the
     types in the same ranked order.
+    ``action_mode="drank"`` (deadline-aware ranking): the same, except that types whose
+    AoI would exceed their tau_max in the next slot are ranked first (most overdue first),
+    so action 0 is exactly the deadline-aware Whittle policy.
 
     Observation (all in [0, 1]), one row per sensor type, padded to ``MAX_SENSOR_TYPES``:
       0 AoI / (3 tau)                       4 CPU cost of the best provider / slot capacity (clipped at 1)
@@ -92,16 +96,28 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
         aoi = self.state.sensor_type_aoi_slots_array
         return {s: whittle_index(weights[s], aoi[s], c.reset_aoi_slots) for s, c in self._candidates().items()}
 
-    def ranked_sensor_types(self) -> list[int]:
-        """Refreshable types by decreasing Whittle-type index (ties by type id)."""
+    def ranked_sensor_types(self, mode: str = "rank") -> list[int]:
+        """Refreshable types by decreasing Whittle-type index (ties by type id).
+
+        mode="drank": types whose AoI would exceed their tau_max in the next slot come first,
+        most overdue (AoI - tau_max) first; the others follow by decreasing index.
+        """
         values = self._whittle_values()
-        return sorted(values, key=lambda s: (-values[s], s))
+        if mode != "drank":
+            return sorted(values, key=lambda s: (-values[s], s))
+        aoi = self.state.sensor_type_aoi_slots_array
+        tau = self.simulation_config.system.freshness_threshold_array(self.scenario.sensor_type_count)
+        candidates = self._candidates()
+        def key(s):
+            urgent = aoi[s] + 1.0 > tau[s]
+            return (0, -(aoi[s] - tau[s]), candidates[s].reset_aoi_slots, s) if urgent else (1, -values[s], 0.0, s)
+        return sorted(values, key=key)
 
     def _row_order(self, mode: str) -> list[int]:
         type_count = self.scenario.sensor_type_count
         if mode == "type":
             return list(range(type_count))
-        ranked = self.ranked_sensor_types()
+        ranked = self.ranked_sensor_types(mode)
         return ranked + [s for s in range(type_count) if s not in ranked]
 
     # ----- actions ------------------------------------------------------------
@@ -123,8 +139,8 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
         action = int(action)
         if action == IDLE_ACTION:
             return PairSchedulingRequest(None, accuracy)
-        if mode == "rank":
-            ranked = self.ranked_sensor_types()
+        if mode in RANKED_MODES:
+            ranked = self.ranked_sensor_types(mode)
             if action >= len(ranked):
                 return PairSchedulingRequest(None, accuracy)
             action = ranked[action]
@@ -145,7 +161,7 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
             return IDLE_ACTION
         if mode == "type":
             return sensor_type
-        return self.ranked_sensor_types().index(sensor_type)
+        return self.ranked_sensor_types(mode).index(sensor_type)
 
     def pair_request_to_sensor_type_action(self, request: PairSchedulingRequest) -> int:
         return self.request_to_action(request, "type")

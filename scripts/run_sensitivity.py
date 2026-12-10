@@ -76,6 +76,12 @@ def main() -> None:
         help="Optional MaskablePPO trained with --action-mode rank (Whittle-ranked), or comma-separated paths.",
     )
     parser.add_argument(
+        "--learned-action-mode",
+        choices=["rank", "drank"],
+        default="rank",
+        help="Action mode the --rankppo-model-path model was trained with.",
+    )
+    parser.add_argument(
         "--learned-label",
         type=str,
         default="Learned (MPC imitation)",
@@ -132,6 +138,7 @@ def main() -> None:
             maskppo_model_path=args.maskppo_model_path,
             rankppo_model_path=args.rankppo_model_path,
             learned_policy_label=args.learned_label,
+            learned_action_mode=args.learned_action_mode,
             include_mpc=args.include_mpc,
             mpc_window_slots=args.mpc_window,
             include_milp=args.include_milp,

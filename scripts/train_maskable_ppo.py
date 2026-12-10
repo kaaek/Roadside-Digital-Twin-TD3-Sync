@@ -36,7 +36,7 @@ def main() -> None:
     parser.add_argument("--eval-frequency-steps", type=int, default=50_000)
     parser.add_argument("--evaluation-episodes", type=int, default=50)
     parser.add_argument("--evaluation-seed-start", type=int, default=10_000)
-    parser.add_argument("--action-mode", choices=["type", "rank"], default="type",
+    parser.add_argument("--action-mode", choices=["type", "rank", "drank"], default="type",
                         help="type: choose a sensor type; rank: choose among the Whittle-index ranking (0 = Whittle).")
     parser.add_argument("--lookahead-slots", type=int, default=0, help="Must match the --init-model, if any (4 recommended).")
     parser.add_argument(

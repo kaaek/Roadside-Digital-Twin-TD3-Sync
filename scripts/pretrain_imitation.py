@@ -31,7 +31,7 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--evaluation-episodes", type=int, default=30)
     parser.add_argument("--evaluation-seed-start", type=int, default=10_000)
-    parser.add_argument("--action-mode", choices=["type", "rank"], default="type", help="Must match the dataset.")
+    parser.add_argument("--action-mode", choices=["type", "rank", "drank"], default="type", help="Must match the dataset.")
     parser.add_argument("--lookahead-slots", type=int, default=0, help="Must match the dataset.")
     parser.add_argument(
         "--freshness-thresholds",

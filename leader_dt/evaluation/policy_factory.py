@@ -73,6 +73,7 @@ def build_policy_dictionary(
     maskppo_model_path: str | None = None,
     rankppo_model_path: str | None = None,
     learned_policy_label: str = "Learned (MPC imitation)",
+    learned_action_mode: str = "rank",
     include_mpc: bool = False,
     mpc_window_slots: int = 8,
     include_milp: bool = False,
@@ -158,7 +159,7 @@ def build_policy_dictionary(
         from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
 
         policy_dictionary[learned_policy_label] = _load_model_policy(
-            MaskablePPO, partial(MaskablePpoPolicyWrapper, action_mode="rank"), rankppo_model_path
+            MaskablePPO, partial(MaskablePpoPolicyWrapper, action_mode=learned_action_mode), rankppo_model_path
         )
 
     return policy_dictionary

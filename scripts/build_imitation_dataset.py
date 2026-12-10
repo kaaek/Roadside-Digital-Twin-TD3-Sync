@@ -96,7 +96,7 @@ def main() -> None:
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--learner-model", type=str, default=None, help="MaskablePPO .zip for DAgger rounds.")
     parser.add_argument("--learner-share", type=float, default=0.5, help="Share of slots where the learner acts (DAgger).")
-    parser.add_argument("--action-mode", choices=["type", "rank"], default="type")
+    parser.add_argument("--action-mode", choices=["type", "rank", "drank"], default="type")
     parser.add_argument("--lookahead-slots", type=int, default=0, help="Forecast features for the next L slots (4 recommended).")
     parser.add_argument(
         "--freshness-thresholds",
