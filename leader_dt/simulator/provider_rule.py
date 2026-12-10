@@ -3,7 +3,8 @@
 Result 1: uploading exactly eta_acc * delta_i(t) bits is optimal for Problem (4),
 because more data only lengthens the upload and adds CPU work.
 Result 2: once a sensor type is chosen, the best provider is the feasible pair
-with the smallest reset value r_i(t) = g_i + eta_acc * delta_i(t) / (R_i(t) * zeta),
+with the smallest reset value r_i(t) = a_i(t) + g_i + eta_acc * delta_i(t) / (R_i(t) * zeta),
+(a_i(t): age of the sample pair i holds),
 among those whose upload keeps the CPU backlog drainable before T_exit.
 """
 from __future__ import annotations
@@ -35,6 +36,7 @@ def best_provider_by_sensor_type(environment, cpu_guard: bool = True) -> dict[in
     rate = dynamics.compute_uplink_rate_array_by_pair(state)
     size = dynamics.get_available_data_size_bits_array(state)
     sensing_delay = scenario.sensing_delay_slots_array_by_pair()
+    sample_age = dynamics.get_pending_sample_age_slots_array(state)
     cycles_per_bit = scenario.cpu_cycles_per_bit_array_by_pair()
     sensor_type_by_pair = scenario.sensor_type_index_array_by_pair()
     slot_capacity = config.system.leader_cpu_frequency_cycles_per_second * slot_seconds
@@ -45,7 +47,7 @@ def best_provider_by_sensor_type(environment, cpu_guard: bool = True) -> dict[in
         added_cycles = float(cycles_per_bit[pair_index] * collected_bits)
         if cpu_guard and state.cpu_backlog_cycles_float + added_cycles > slot_capacity * remaining_slots + 1.0e-6:
             continue
-        reset_value = float(sensing_delay[pair_index] + collected_bits / (rate[pair_index] * slot_seconds))
+        reset_value = float(sample_age[pair_index] + sensing_delay[pair_index] + collected_bits / (rate[pair_index] * slot_seconds))
         sensor_type = int(sensor_type_by_pair[pair_index])
         current = best.get(sensor_type)
         if current is None or reset_value < current.reset_aoi_slots:

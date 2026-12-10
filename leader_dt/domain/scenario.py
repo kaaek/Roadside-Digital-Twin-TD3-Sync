@@ -31,6 +31,7 @@ class Scenario:
     available_data_size_bits_matrix: np.ndarray  # shape: time_horizon × pair_count
     sample_arrival_count_matrix: np.ndarray  # shape: time_horizon × pair_count
     shadowing_db_matrix: np.ndarray  # shape: time_horizon × vehicle_count
+    initial_sample_generation_slot_array: np.ndarray | None = None
 
     @property
     def pair_count(self) -> int:
@@ -97,6 +98,7 @@ class ScenarioGenerator:
             pair_count=sensor_pair_index.pair_count(),
             time_horizon_slots=self.simulation_config.system.time_horizon_slots,
         )
+        initial_generation_slots = self._generate_initial_sample_generation_slots(sensor_pair_index.pair_count(), arrival_counts)
         shadowing = self.random_generator.normal(
             loc=0.0,
             scale=self.simulation_config.communication.shadowing_std_db,
@@ -112,7 +114,21 @@ class ScenarioGenerator:
             available_data_size_bits_matrix=data_sizes,
             sample_arrival_count_matrix=arrival_counts,
             shadowing_db_matrix=shadowing,
+            initial_sample_generation_slot_array=initial_generation_slots,
         )
+
+    def _generate_initial_sample_generation_slots(self, pair_count: int, arrival_counts: np.ndarray) -> np.ndarray:
+        """Generation slot of the sample each sensor holds at slot 0 (NaN = legacy start).
+
+        With Bernoulli(p) generation the sensors have been running before the leader arrives,
+        so a sensor without a sample generated at slot 0 holds one of geometric age k >= 1
+        (probability p (1 - p)^(k - 1)).
+        """
+        probability = getattr(self.simulation_config.data_generation, "sample_generation_probability_per_slot", None)
+        if probability is None:
+            return np.full(pair_count, np.nan)
+        ages = self.random_generator.geometric(float(probability), size=pair_count).astype(np.float64)
+        return np.where(arrival_counts[0] > 0, 0.0, -ages)
 
     def _generate_vehicles(self) -> list[Vehicle]:
         system = self.simulation_config.system
@@ -129,6 +145,17 @@ class ScenarioGenerator:
         speeds = np.maximum(speeds, 0.1)
         # The leader drives at the nominal speed so that it exits Zone B exactly at T_exit.
         speeds[0] = road.vehicle_speed_meter_per_second
+        # Traffic keeps flowing: in each later slot t a vehicle enters Zone B at its start with
+        # probability q.  It is placed upstream at -v t zeta so that it reaches the entry exactly
+        # at slot t; before that it is outside the zone and cannot be polled.
+        entry_probability = float(getattr(road, "vehicle_entry_probability_per_slot", 0.0))
+        if entry_probability > 0.0:
+            slot_seconds = self.simulation_config.system.slot_duration_seconds
+            entry_slots = np.where(self.random_generator.random(self.simulation_config.system.time_horizon_slots) < entry_probability)[0]
+            entry_slots = entry_slots[entry_slots >= 1]
+            entry_speeds = np.maximum(self.random_generator.normal(road.vehicle_speed_meter_per_second, road.vehicle_speed_jitter_std_meter_per_second, size=entry_slots.size), 0.1)
+            positions = np.concatenate([positions, zone_start - entry_speeds * entry_slots * slot_seconds])
+            speeds = np.concatenate([speeds, entry_speeds])
         return [
             Vehicle(
                 vehicle_id=VehicleId(index),
@@ -136,7 +163,7 @@ class ScenarioGenerator:
                 speed_meter_per_second=float(speeds[index]),
                 is_leader=(index == 0),
             )
-            for index in range(system.vehicle_count)
+            for index in range(positions.size)
         ]
 
     def _generate_sensor_types(self) -> list[SensorType]:
@@ -225,7 +252,14 @@ class ScenarioGenerator:
         return data_size_matrix
 
     def _generate_sample_arrival_counts(self, pair_count: int, time_horizon_slots: int) -> np.ndarray:
-        """Poisson(lambda) sample arrivals per pair and slot; every slot gets one in legacy mode."""
+        """Sample arrivals per pair and slot.
+
+        Bernoulli(p) when sample_generation_probability_per_slot is set; otherwise
+        Poisson(lambda), or one every slot in legacy mode.
+        """
+        probability = getattr(self.simulation_config.data_generation, "sample_generation_probability_per_slot", None)
+        if probability is not None:
+            return (self.random_generator.random((time_horizon_slots, pair_count)) < float(probability)).astype(np.int64)
         arrival_rate = self.simulation_config.data_generation.sample_arrival_rate_per_slot
         if arrival_rate is None:
             return np.ones((time_horizon_slots, pair_count), dtype=np.int64)

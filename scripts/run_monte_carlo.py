@@ -68,7 +68,9 @@ def main() -> None:
     parser.add_argument("--include-mpc", action="store_true", help="Also evaluate the rolling-horizon MILP policy.")
     parser.add_argument("--mpc-window", type=int, default=8)
     parser.add_argument("--include-milp", action="store_true", help="Also evaluate the offline MILP optimum (benchmark).")
-    parser.add_argument("--milp-time-limit", type=float, default=60.0)
+    parser.add_argument("--milp-time-limit", type=float, default=300.0)
+    parser.add_argument("--milp-candidates", type=int, default=3,
+                        help="Freshest candidates kept per sensor type and slot in the MILP (0 = all).")
     parser.add_argument("--output-dir", type=str, default="results/metrics")
     parser.add_argument(
         "--greedy-lambda-cpu",
@@ -108,6 +110,7 @@ def main() -> None:
             mpc_window_slots=args.mpc_window,
             include_milp=args.include_milp,
             milp_time_limit_seconds=args.milp_time_limit,
+            milp_candidates_per_type_slot=(args.milp_candidates or None),
         ),
         environment_factory,
     )

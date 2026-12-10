@@ -301,68 +301,45 @@ class GreedyWeightedAoiPolicy(_EpisodeSupplierBlacklistMixin):
         return float(estimated_collected_bits_float * cpu_cycles_per_bit_array[int(pair_index)])
 
 
-class ProximityGreedyPolicy(GreedyWeightedAoiPolicy):
-    """Pick the closest carrier vehicle, then its most urgent sensor.
+class ProximityGreedyPolicy:
+    """Poll the closest sensor that satisfies the constraints.
 
-    This policy uses the same requested accuracy, CPU-aware sensor scoring, and
-    service-time blacklist as ``GreedyWeightedAoiPolicy``.  The difference is
-    the selection order: it first chooses the closest eligible carrier vehicle
-    to the leader and then schedules the highest-scoring sensor owned by that
-    vehicle.
+    Among the pairs that can be scheduled now (carrier in Zone B, holding a sample, link
+    carrying eta_acc of it: 4d, 4f, 4g) and whose CPU work can still be processed before
+    T_exit (4e), pick the one whose vehicle is closest to the leader.  To respect the
+    freshness constraint (4b), sensor types whose AoI would exceed tau_max in the next
+    slot are served first: if any exist, the closest pair among those types is chosen.
+    Uploads eta_acc of the sample.
     """
 
-    def select_action(self, environment: LeaderSynchronizationEnv) -> PairSchedulingRequest:
-        """Return the proximity-based Greedy decision for the current state."""
-        self._prepare_episode_state(environment)
-
-        feasible_pair_indices = environment.dynamics.get_feasible_pair_indices(environment.state)
-        eligible_pair_indices = self._filter_blacklisted_pairs(environment, feasible_pair_indices)
-
-        if not eligible_pair_indices or self.requested_accuracy_fraction <= 0.0:
-            return self._fallback_request(feasible_pair_indices)
-
-        distance_array_by_pair = environment.dynamics.compute_distance_array_by_pair(environment.state)
-        eligible_pairs = [environment.scenario.sensor_pair_index.get_pair(index) for index in eligible_pair_indices]
-        eligible_vehicle_ids = sorted({int(pair.vehicle_id) for pair in eligible_pairs})
-        closest_vehicle_id = min(
-            eligible_vehicle_ids,
-            key=lambda vehicle_id: min(
-                distance_array_by_pair[int(pair.pair_id)]
-                for pair in eligible_pairs
-                if int(pair.vehicle_id) == vehicle_id
-            ),
-        )
-        candidate_pair_indices = [
-            int(pair.pair_id)
-            for pair in eligible_pairs
-            if int(pair.vehicle_id) == closest_vehicle_id
-        ]
-
-        shared_arrays = self._build_shared_scoring_arrays(environment)
-        scores = np.full(environment.scenario.pair_count, -np.inf, dtype=np.float64)
-        for pair_index in candidate_pair_indices:
-            scores[int(pair_index)] = self._score_pair(
-                environment=environment,
-                pair_index=int(pair_index),
-                **shared_arrays,
-            )
-
-        candidate_pair_indices_array = np.asarray(candidate_pair_indices, dtype=int)
-        selected_pair_index = int(candidate_pair_indices_array[np.argmax(scores[candidate_pair_indices_array])])
-        self._blacklist_if_selected_pair_cannot_finish_before_exit(
-            environment=environment,
-            selected_pair_index=selected_pair_index,
-            requested_accuracy_fraction=self.requested_accuracy_fraction,
-            available_data_size_bits_array=shared_arrays["available_data_size_bits_array"],
-            uplink_capacity_bits_array=shared_arrays["uplink_capacity_bits_array"],
-            uplink_rate_bits_per_second_array=shared_arrays["uplink_rate_bits_per_second_array"],
-            cpu_cycles_per_bit_array=shared_arrays["cpu_cycles_per_bit_array"],
-        )
-        return PairSchedulingRequest(selected_pair_index, self.requested_accuracy_fraction)
+    def select_action(self, environment) -> PairSchedulingRequest:
+        system = environment.simulation_config.system
+        state = environment.state
+        dynamics = environment.dynamics
+        scenario = environment.scenario
+        accuracy = system.accuracy_threshold
+        feasible = dynamics.get_feasible_pair_indices(state)
+        size = dynamics.get_available_data_size_bits_array(state)
+        cycles_per_bit = scenario.cpu_cycles_per_bit_array_by_pair()
+        capacity_left = (system.leader_cpu_frequency_cycles_per_second * system.slot_duration_seconds
+                         * (system.time_horizon_slots - state.time_slot_index) - state.cpu_backlog_cycles_float)
+        feasible = [p for p in feasible if accuracy * size[p] * cycles_per_bit[p] <= capacity_left + 1.0e-6]
+        if not feasible:
+            return PairSchedulingRequest(None, accuracy)
+        distance = dynamics.compute_distance_array_by_pair(state)
+        sensor_type = scenario.sensor_type_index_array_by_pair()
+        aoi = state.sensor_type_aoi_slots_array
+        tau = (np.asarray(system.freshness_threshold_by_type, dtype=np.float64)
+               if getattr(system, "freshness_threshold_by_type", None) else np.full(aoi.shape, float(system.freshness_threshold_slots)))
+        urgent = [p for p in feasible if aoi[sensor_type[p]] + 1.0 > tau[sensor_type[p]]]
+        pool = urgent or feasible
+        chosen = min(pool, key=lambda p: (distance[p], -aoi[sensor_type[p]]))
+        return PairSchedulingRequest(int(chosen), accuracy)
 
 
 class GreedyMaxAoiPolicy:
-    """Select feasible pair with largest sensor-type AoI and request full data."""
+    """Select a feasible pair of the sensor type with the largest AoI (first such pair found)
+    and upload eta_acc of its sample."""
 
     def select_action(self, environment: LeaderSynchronizationEnv) -> PairSchedulingRequest:
         """Return the max-AoI Greedy decision for the current environment state."""
@@ -370,10 +347,25 @@ class GreedyMaxAoiPolicy:
             raise RuntimeError("Environment must be reset before selecting an action.")
         feasible = environment.dynamics.get_feasible_pair_indices(environment.state)
         if not feasible:
-            return PairSchedulingRequest(None, 0.0)
+            return PairSchedulingRequest(None, environment.simulation_config.system.accuracy_threshold)
         sensor_type_aoi = environment.state.sensor_type_aoi_slots_array
         scores = np.zeros(environment.scenario.pair_count, dtype=np.float64)
         for pair in environment.scenario.sensor_pair_index.pairs:
             scores[int(pair.pair_id)] = sensor_type_aoi[int(pair.sensor_type_id)]
         selected_pair = int(feasible[int(np.argmax(scores[feasible]))])
-        return PairSchedulingRequest(selected_pair, 1.0)
+        return PairSchedulingRequest(selected_pair, environment.simulation_config.system.accuracy_threshold)
+
+
+class GreedyMaxAoiBestProviderPolicy:
+    """Refresh the sensor type with the largest AoI through its best provider: the CPU-safe
+    feasible pair with the smallest reset value (freshest sample, fastest upload)."""
+
+    def select_action(self, environment) -> PairSchedulingRequest:
+        from leader_dt.simulator.provider_rule import best_provider_by_sensor_type
+        accuracy = environment.simulation_config.system.accuracy_threshold
+        candidates = best_provider_by_sensor_type(environment, cpu_guard=True)
+        if not candidates:
+            return PairSchedulingRequest(None, accuracy)
+        aoi = environment.state.sensor_type_aoi_slots_array
+        chosen = max(candidates.values(), key=lambda c: (aoi[c.sensor_type_index], -c.reset_aoi_slots))
+        return PairSchedulingRequest(chosen.pair_index, accuracy)

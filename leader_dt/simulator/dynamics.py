@@ -38,11 +38,17 @@ class LeaderSynchronizationDynamics:
 
     def initialize_state(self) -> SimulationState:
         sensor_type_aoi_slots_array = np.ones(self.scenario.sensor_type_count, dtype=np.float64)
-        pending_sample_size_bits_array, pending_sample_generation_slot_array = self.apply_sample_arrivals(
-            np.zeros(self.scenario.pair_count, dtype=np.float64),
-            np.full(self.scenario.pair_count, np.nan, dtype=np.float64),
-            slot_index=0,
-        )
+        initial_generation = getattr(self.scenario, "initial_sample_generation_slot_array", None)
+        if initial_generation is not None and not np.all(np.isnan(initial_generation)):
+            # Every sensor already holds its latest sample (fixed size per type) of known age.
+            pending_sample_size_bits_array = np.asarray(self.scenario.available_data_size_bits_matrix[0], dtype=np.float64).copy()
+            pending_sample_generation_slot_array = np.asarray(initial_generation, dtype=np.float64).copy()
+        else:
+            pending_sample_size_bits_array, pending_sample_generation_slot_array = self.apply_sample_arrivals(
+                np.zeros(self.scenario.pair_count, dtype=np.float64),
+                np.full(self.scenario.pair_count, np.nan, dtype=np.float64),
+                slot_index=0,
+            )
         return SimulationState(
             time_slot_index=0,
             vehicle_positions_meter_array=self.scenario.initial_vehicle_positions_meter_array.copy(),

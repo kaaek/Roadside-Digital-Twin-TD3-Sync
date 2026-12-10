@@ -34,12 +34,14 @@ class RoadConfig:
     defective_zone_end_meter: float = constants.DEFAULT_DEFECTIVE_ZONE_END_METER
     vehicle_speed_meter_per_second: float = constants.DEFAULT_VEHICLE_SPEED_METER_PER_SECOND
     vehicle_speed_jitter_std_meter_per_second: float = constants.DEFAULT_VEHICLE_SPEED_JITTER_STD_METER_PER_SECOND
+    vehicle_entry_probability_per_slot: float = constants.DEFAULT_VEHICLE_ENTRY_PROBABILITY_PER_SLOT
 
 @dataclass(frozen=True)
 class DataGenerationConfig:
     low_multiplier: float = constants.DEFAULT_DATA_SIZE_LOW_MULTIPLIER
     high_multiplier: float = constants.DEFAULT_DATA_SIZE_HIGH_MULTIPLIER
     sample_arrival_rate_per_slot: float | None = constants.DEFAULT_SAMPLE_ARRIVAL_RATE_PER_SLOT
+    sample_generation_probability_per_slot: float | None = constants.DEFAULT_SAMPLE_GENERATION_PROBABILITY_PER_SLOT
 
 @dataclass(frozen=True)
 class SimulationConfig:

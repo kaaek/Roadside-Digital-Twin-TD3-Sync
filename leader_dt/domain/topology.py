@@ -26,6 +26,8 @@ class RoadTopology:
 
     def in_defective_zone_mask(self, vehicle_positions_meter_array: np.ndarray) -> np.ndarray:
         return (
-            (vehicle_positions_meter_array >= self.defective_zone.start_meter)
-            & (vehicle_positions_meter_array <= self.defective_zone.end_meter)
+            # 1 micrometre tolerance: positions are accumulated slot by slot, so a vehicle that
+            # reaches the boundary exactly can sit a rounding error outside it.
+            (vehicle_positions_meter_array >= self.defective_zone.start_meter - 1.0e-6)
+            & (vehicle_positions_meter_array <= self.defective_zone.end_meter + 1.0e-6)
         )

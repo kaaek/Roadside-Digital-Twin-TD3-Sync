@@ -6,8 +6,8 @@ import re
 from typing import Any
 
 from leader_dt import constants
-from leader_dt.baselines.greedy import GreedyMaxAoiPolicy, GreedyWeightedAoiPolicy, ProximityGreedyPolicy
-from leader_dt.baselines.index_policy import WhittleIndexPolicy
+from leader_dt.baselines.greedy import GreedyMaxAoiBestProviderPolicy, GreedyMaxAoiPolicy, GreedyWeightedAoiPolicy, ProximityGreedyPolicy
+from leader_dt.baselines.index_policy import DeadlineAwareWhittlePolicy, WhittleIndexPolicy
 from leader_dt.evaluation.monte_carlo import TrainedModelGroup
 
 _TRAINING_SEED_PATTERN = re.compile(r"seed_(\d+)")
@@ -71,6 +71,7 @@ def build_policy_dictionary(
     mpc_window_slots: int = 8,
     include_milp: bool = False,
     milp_time_limit_seconds: float = 60.0,
+    milp_candidates_per_type_slot: int | None = 3,
 ) -> dict[str, Any]:
     """Create policy dictionaries for Monte Carlo and sensitivity evaluation.
 
@@ -106,12 +107,11 @@ def build_policy_dictionary(
             lambda_cpu=greedy_lambda_cpu,
             requested_accuracy_fraction=greedy_requested_accuracy_fraction,
         ),
-        "Proximity Greedy": ProximityGreedyPolicy(
-            lambda_cpu=greedy_lambda_cpu,
-            requested_accuracy_fraction=greedy_requested_accuracy_fraction,
-        ),
+        "Proximity Greedy": ProximityGreedyPolicy(),
         "Max-AoI Greedy": GreedyMaxAoiPolicy(),
+        "Max-AoI Greedy (best provider)": GreedyMaxAoiBestProviderPolicy(),
         "Whittle Index": WhittleIndexPolicy(),
+        "Deadline-aware Whittle": DeadlineAwareWhittlePolicy(),
     }
 
     if include_mpc:
@@ -121,7 +121,10 @@ def build_policy_dictionary(
     if include_milp:
         from leader_dt.optimization.milp_policies import MilpOraclePolicy
 
-        policy_dictionary["MILP Optimum"] = MilpOraclePolicy(time_limit_seconds=milp_time_limit_seconds)
+        policy_dictionary["MILP Optimum"] = MilpOraclePolicy(
+            time_limit_seconds=milp_time_limit_seconds,
+            max_candidates_per_type_slot=milp_candidates_per_type_slot,
+        )
 
     if resolved_td3_model_path is not None:
         from stable_baselines3 import TD3

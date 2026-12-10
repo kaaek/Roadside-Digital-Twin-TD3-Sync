@@ -24,9 +24,12 @@ def run_episode(environment, policy, seed):
     environment.reset(seed=seed)
     done = False
     weighted_aoi = []
+    violations = 0
     while not done:
         _, _, done, _, info = environment.step(policy.select_action(environment))
         weighted_aoi.append(info["weighted_aoi_float"])
+        violations += info["freshness_violation_count_integer"]
+    info = dict(info, total_freshness_violations=violations)
     return float(np.mean(weighted_aoi)), info
 
 
@@ -52,9 +55,12 @@ def test_milp_is_no_worse_than_whittle_index():
     from leader_dt.optimization.milp_policies import MilpOraclePolicy
 
     environment = SensorTypeSchedulingEnv(short_config())
-    milp_aoi, _ = run_episode(environment, MilpOraclePolicy(time_limit_seconds=30), seed=50001)
-    index_aoi, _ = run_episode(environment, WhittleIndexPolicy(), seed=50001)
-    assert milp_aoi <= index_aoi + 1e-6
+    milp_aoi, milp_info = run_episode(environment, MilpOraclePolicy(time_limit_seconds=30), seed=50001)
+    index_aoi, index_info = run_episode(environment, WhittleIndexPolicy(), seed=50001)
+    # (4b) is near-hard in the MILP: it first minimizes violations, then the weighted AoI.
+    assert milp_info["total_freshness_violations"] <= index_info["total_freshness_violations"]
+    if milp_info["total_freshness_violations"] == index_info["total_freshness_violations"]:
+        assert milp_aoi <= index_aoi + 1e-6
 
 
 def test_type_actions_reproduce_the_whittle_index_policy():

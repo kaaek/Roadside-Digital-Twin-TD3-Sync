@@ -31,7 +31,7 @@ def test_pair_count_equals_vehicle_count_times_sensors_per_vehicle():
     config = SimulationConfig(random_seed=1)
     env = LeaderSynchronizationEnv(config)
     env.reset(seed=1)
-    assert env.scenario.pair_count == config.system.vehicle_count * config.system.sensors_per_vehicle
+    assert env.scenario.pair_count == len(env.scenario.vehicles) * config.system.sensors_per_vehicle
 
 
 def test_available_data_size_matrix_shape():
@@ -123,7 +123,8 @@ def test_weighted_aoi_uses_sensor_type_level_state():
 
 def _config_with_arrival_rate(arrival_rate: float | None) -> SimulationConfig:
     config = SimulationConfig(random_seed=1)
-    return replace(config, data_generation=replace(config.data_generation, sample_arrival_rate_per_slot=arrival_rate))
+    return replace(config, data_generation=replace(config.data_generation, sample_arrival_rate_per_slot=arrival_rate,
+                                                   sample_generation_probability_per_slot=None))
 
 
 def test_zero_arrival_rate_leaves_no_feasible_pairs():
@@ -228,7 +229,8 @@ def test_pair_features_are_bounded_and_reachable_accuracy_matches_capacity():
 
 
 def _initial_positions(env: LeaderSynchronizationEnv) -> np.ndarray:
-    return env.scenario.initial_vehicle_positions_meter_array.copy()
+    # The vehicles present at slot 0 (later entries vary in number between scenarios).
+    return env.scenario.initial_vehicle_positions_meter_array[: env.simulation_config.system.vehicle_count].copy()
 
 
 def test_unseeded_reset_draws_a_new_scenario():
@@ -297,6 +299,6 @@ def test_seeded_reset_reproduces_shadowing():
     first_env.reset(seed=123)
     second_env.reset(seed=123)
     shadowing = first_env.scenario.shadowing_db_matrix
-    assert shadowing.shape == (first_env.simulation_config.system.time_horizon_slots, first_env.simulation_config.system.vehicle_count)
+    assert shadowing.shape == (first_env.simulation_config.system.time_horizon_slots, len(first_env.scenario.vehicles))
     assert np.allclose(shadowing, second_env.scenario.shadowing_db_matrix)
     assert 2.0 < float(np.std(shadowing)) < 4.0

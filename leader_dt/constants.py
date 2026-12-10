@@ -53,8 +53,8 @@ DEFAULT_LANE_LENGTH_METER: float = DEFAULT_DEFECTIVE_ZONE_END_METER
 # Data-size sampling: each delta_i(t) is sampled uniformly around the nominal
 # sensor-type payload size. This keeps the paper's time-dependent delta_i(t)
 # while remaining simple and reproducible.
-DEFAULT_DATA_SIZE_LOW_MULTIPLIER: float = 0.50
-DEFAULT_DATA_SIZE_HIGH_MULTIPLIER: float = 2.00
+DEFAULT_DATA_SIZE_LOW_MULTIPLIER: float = 1.00  # fixed size per sensor type
+DEFAULT_DATA_SIZE_HIGH_MULTIPLIER: float = 1.00
 
 # Sample arrival process: each vehicle-sensor pair receives Poisson(lambda) new
 # samples per slot and keeps only its latest unsent sample, so a pair holds a
@@ -64,6 +64,12 @@ DEFAULT_DATA_SIZE_HIGH_MULTIPLIER: float = 2.00
 # Paper model: every pair has delta_i(t) bits available at every slot, so the
 # default is ``None``.  A rate such as 0.10 enables the Poisson extension.
 DEFAULT_SAMPLE_ARRIVAL_RATE_PER_SLOT: float | None = None
+# Each sensor generates a new sample in a slot with this probability (Bernoulli); a new
+# sample overwrites the pending one, and an upload consumes it.  None = legacy behaviour.
+DEFAULT_SAMPLE_GENERATION_PROBABILITY_PER_SLOT: float | None = 0.30
+# A new vehicle enters Zone B at its start in a slot with this probability.  0.475 keeps the
+# zone at its initial density: 19 vehicles over a 40-slot traversal.
+DEFAULT_VEHICLE_ENTRY_PROBABILITY_PER_SLOT: float = 0.475
 
 # Sensor definitions are ordered by sensor_type_id.  Payload sizes are one
 # update for the digital twin: a compressed frame / point cloud for perception
@@ -77,42 +83,42 @@ DEFAULT_SAMPLE_ARRIVAL_RATE_PER_SLOT: float | None = None
 DEFAULT_SENSOR_DEFINITIONS: tuple[dict, ...] = (
     {
         "name": "Front Camera",
-        "priority_weight": 3.0,
+        "priority_weight": 10.0,
         "cpu_cycles_per_bit": 500.0,
         "sensing_delay_slots": 0.033,
         "nominal_data_size_bits": 3_000_000.0,
     },
     {
         "name": "Radar",
-        "priority_weight": 2.2,
+        "priority_weight": 6.0,
         "cpu_cycles_per_bit": 100.0,
         "sensing_delay_slots": 0.05,
         "nominal_data_size_bits": 400_000.0,
     },
     {
         "name": "Engine Temperature",
-        "priority_weight": 2.0,
+        "priority_weight": 4.0,
         "cpu_cycles_per_bit": 20.0,
         "sensing_delay_slots": 0.01,
         "nominal_data_size_bits": 8_000.0,
     },
     {
         "name": "Battery BMS",
-        "priority_weight": 1.8,
+        "priority_weight": 3.0,
         "cpu_cycles_per_bit": 30.0,
         "sensing_delay_slots": 0.01,
         "nominal_data_size_bits": 16_000.0,
     },
     {
         "name": "Tyre Pressure TPMS",
-        "priority_weight": 1.5,
+        "priority_weight": 2.0,
         "cpu_cycles_per_bit": 10.0,
         "sensing_delay_slots": 0.01,
         "nominal_data_size_bits": 1_000.0,
     },
     {
         "name": "IMU Accelerometer",
-        "priority_weight": 1.3,
+        "priority_weight": 1.5,
         "cpu_cycles_per_bit": 50.0,
         "sensing_delay_slots": 0.01,
         "nominal_data_size_bits": 10_000.0,
@@ -197,7 +203,7 @@ DEFAULT_TOTAL_TIMESTEPS: int = 500_000
 # the realistic defaults (50 seeds): same weighted AoI as 3.0, with terminal CPU
 # violations down from 62% to 22% of episodes.
 DEFAULT_GREEDY_CPU_LAMBDA: float = 10.0
-DEFAULT_GREEDY_REQUESTED_ACCURACY_FRACTION: float = 1.0
+DEFAULT_GREEDY_REQUESTED_ACCURACY_FRACTION: float = 0.8  # eta_acc: baselines upload the minimum allowed (Result 1)
 
 # TD3 convergence-training defaults.  These are intentionally centralized so
 # convergence experiments, CLI defaults, reports, and plots all stay aligned.

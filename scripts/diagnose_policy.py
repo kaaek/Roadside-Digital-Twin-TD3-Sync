@@ -53,6 +53,9 @@ def build_policy(policy_name: str, td3_model_path: str | None, ppo_model_path: s
         return GreedyWeightedAoiPolicy()
     if name == "proximity":
         return ProximityGreedyPolicy()
+    if name == "maxaoi_best":
+        from leader_dt.baselines.greedy import GreedyMaxAoiBestProviderPolicy
+        return GreedyMaxAoiBestProviderPolicy()
     if name == "maxaoi":
         return GreedyMaxAoiPolicy()
     if name == "random":
