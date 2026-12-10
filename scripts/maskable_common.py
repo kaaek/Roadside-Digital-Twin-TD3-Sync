@@ -8,7 +8,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from leader_dt.config import SimulationConfig  # noqa: E402
+from leader_dt.config import SimulationConfig, with_freshness_thresholds  # noqa: E402
 from leader_dt.simulator.type_environment import SensorTypeSchedulingEnv  # noqa: E402
 
 DEFAULT_NET_ARCH = [128, 128]
@@ -18,7 +18,7 @@ def mask_function(environment):
     return environment.unwrapped.action_masks()
 
 
-def make_training_env(rank: int, seed: int, action_mode: str = "type", lookahead_slots: int = 0):
+def make_training_env(rank: int, seed: int, action_mode: str = "type", lookahead_slots: int = 0, thresholds: str | None = None):
     """Factory for one training environment (top-level so SubprocVecEnv can pickle it on Windows)."""
 
     def _init():
@@ -26,7 +26,9 @@ def make_training_env(rank: int, seed: int, action_mode: str = "type", lookahead
         from stable_baselines3.common.monitor import Monitor
 
         environment = SensorTypeSchedulingEnv(
-            SimulationConfig(random_seed=seed * 1000 + rank), action_mode=action_mode, lookahead_slots=lookahead_slots
+            with_freshness_thresholds(SimulationConfig(random_seed=seed * 1000 + rank), thresholds),
+            action_mode=action_mode,
+            lookahead_slots=lookahead_slots,
         )
         environment.reset(seed=seed * 1000 + rank)
         return ActionMasker(Monitor(environment), mask_function)
@@ -34,10 +36,10 @@ def make_training_env(rank: int, seed: int, action_mode: str = "type", lookahead
     return _init
 
 
-def build_vec_env(n_envs: int, seed: int, action_mode: str = "type", lookahead_slots: int = 0):
+def build_vec_env(n_envs: int, seed: int, action_mode: str = "type", lookahead_slots: int = 0, thresholds: str | None = None):
     from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
-    factories = [make_training_env(rank, seed, action_mode, lookahead_slots) for rank in range(n_envs)]
+    factories = [make_training_env(rank, seed, action_mode, lookahead_slots, thresholds) for rank in range(n_envs)]
     if n_envs == 1:
         return DummyVecEnv(factories)
     return SubprocVecEnv(factories)
@@ -68,7 +70,7 @@ def build_model(vec_env, seed: int, learning_rate: float = 3.0e-4, n_steps: int 
     )
 
 
-def evaluate(model, seed_start: int, episodes: int, action_mode: str = "type") -> dict[str, float]:
+def evaluate(model, seed_start: int, episodes: int, action_mode: str = "type", thresholds: str | None = None) -> dict[str, float]:
     """Deterministic evaluation on held-out seeds with the project's metrics."""
     from leader_dt.evaluation.monte_carlo import MonteCarloEvaluator
     from leader_dt.rl.wrappers import MaskablePpoPolicyWrapper
@@ -77,6 +79,6 @@ def evaluate(model, seed_start: int, episodes: int, action_mode: str = "type") -
     result = evaluator.evaluate_policy(
         "MaskablePPO",
         MaskablePpoPolicyWrapper(model, deterministic=True, action_mode=action_mode),
-        lambda: SensorTypeSchedulingEnv(SimulationConfig()),
+        lambda: SensorTypeSchedulingEnv(with_freshness_thresholds(SimulationConfig(), thresholds)),
     )
     return dict(result.metric_mean_dictionary)

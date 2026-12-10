@@ -54,7 +54,7 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
     drainable margin (CPU capacity left before T_exit minus backlog) / total capacity.
 
     ``lookahead_slots = L > 0`` appends, per sensor type, the quality of its best
-    upload in each of the next L slots (1 - reset value / 1.5, 0 if none), from the
+    upload in each of the next L slots (1 - min(reset value, 5) / 5, 0 if none), from the
     known vehicle motion and the expected data size: the information MPC plans
     with.  Imitation of MPC needs it (L = 4 recommended).
 
@@ -175,10 +175,11 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
         return lookahead
 
     def _forecast_upload_quality(self, lookahead_slots: int) -> np.ndarray:
-        """Per type and future slot k = 1..L: quality of its best upload, 1 - reset / 1.5 (0 = none).
+        """Per type and future slot k = 1..L: quality of its best upload, 1 - min(reset, 5) / 5 (0 = none).
 
-        Uses the known vehicle motion and the expected data size, i.e. the same
-        information MPC plans with.
+        Uses the known vehicle motion, the expected data size and, with Bernoulli sample
+        generation, the expected age of each sensor's latest sample: the same information MPC
+        plans with.  Quality = 1 - min(reset value, 5) / 5.
         """
         config = self.simulation_config
         scenario = self.scenario
@@ -191,6 +192,10 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
         expected_size = nominal[type_by_pair] * 0.5 * (data.low_multiplier + data.high_multiplier)
         sensing_delay = scenario.sensing_delay_slots_array_by_pair()
         quality = np.zeros((scenario.sensor_type_count, lookahead_slots))
+        probability = getattr(data, "sample_generation_probability_per_slot", None)
+        size_now = dynamics.get_available_data_size_bits_array(self.state)
+        has_now = (size_now > 0) & ~np.isnan(self.state.pending_sample_generation_slot_array)
+        age_now = np.where(has_now, dynamics.get_pending_sample_age_slots_array(self.state), 0.0)
         for k in range(1, lookahead_slots + 1):
             if self.state.time_slot_index + k >= config.system.time_horizon_slots:
                 break
@@ -199,12 +204,29 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
             future.vehicle_positions_meter_array = (
                 self.state.vehicle_positions_meter_array + scenario.vehicle_speed_meter_per_second_array * slot_seconds * k
             )
-            future.pending_sample_size_bits_array = expected_size.copy()
+            if probability is None:
+                # Original model: a fresh sample of the expected size at every slot.
+                expected_age = np.zeros(scenario.pair_count)
+                available = np.ones(scenario.pair_count, dtype=bool)
+                sizes = expected_size.copy()
+            else:
+                # Same certainty equivalent as MPC: a new sample arrives within k slots with
+                # probability 1 - q^k and is then of age j < k with probability p q^j; otherwise
+                # the sample held now (if any) has aged by k slots.
+                q = 1.0 - probability
+                partial = sum(j * probability * q ** j for j in range(k))
+                arrive = 1.0 - q ** k
+                expected_age = np.where(has_now, partial + q ** k * (age_now + k), partial / max(arrive, 1e-12))
+                available = has_now | (arrive >= 0.5)
+                sizes = np.where(has_now, size_now, expected_size)
+            future.pending_sample_size_bits_array = np.where(available, sizes, 0.0)
+            future.pending_sample_generation_slot_array = np.where(available, future.time_slot_index - expected_age, np.nan)
             rate = dynamics.compute_uplink_rate_array_by_pair(future)
             for pair in dynamics.get_feasible_pair_indices(future):
-                reset_value = sensing_delay[pair] + eta * expected_size[pair] / (rate[pair] * slot_seconds)
+                reset_value = expected_age[pair] + sensing_delay[pair] + eta * sizes[pair] / (rate[pair] * slot_seconds)
                 sensor_type = type_by_pair[pair]
-                quality[sensor_type, k - 1] = max(quality[sensor_type, k - 1], 1.0 - reset_value / 1.5)
+                # 1 for an immediate fresh upload, 0 for a reset value of 5 slots or more.
+                quality[sensor_type, k - 1] = max(quality[sensor_type, k - 1], 1.0 - min(reset_value, 5.0) / 5.0)
         return quality
 
     def build_observation_for(self, mode: str, lookahead_slots: int | None = None) -> np.ndarray:

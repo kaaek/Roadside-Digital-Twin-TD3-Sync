@@ -33,6 +33,13 @@ def main() -> None:
     parser.add_argument("--evaluation-seed-start", type=int, default=10_000)
     parser.add_argument("--action-mode", choices=["type", "rank"], default="type", help="Must match the dataset.")
     parser.add_argument("--lookahead-slots", type=int, default=0, help="Must match the dataset.")
+    parser.add_argument(
+        "--freshness-thresholds",
+        type=str,
+        default=None,
+        help="Optional comma-separated tau_max per sensor type (e.g. 5,5,15,10,30,5,30,30). "
+             "Use the same value for dataset building, training, evaluation and the benchmark.",
+    )
     parser.add_argument("--output", type=str, required=True)
     args = parser.parse_args()
 
@@ -45,6 +52,8 @@ def main() -> None:
     returns = np.concatenate([part["returns"] for part in parts]).astype(np.float32)
     seeds = np.concatenate([part["seeds"] for part in parts])
     for part in parts:
+        if "freshness_thresholds" in part and str(part["freshness_thresholds"]) != (args.freshness_thresholds or ""):
+            raise SystemExit(f"Dataset was built with --freshness-thresholds '{part['freshness_thresholds']}'; pass the same value here.")
         if "action_mode" in part and str(part["action_mode"]) != args.action_mode:
             raise SystemExit(f"Dataset action mode {part['action_mode']} does not match --action-mode {args.action_mode}.")
     # Split by episode so validation states come from unseen scenarios.
@@ -55,7 +64,7 @@ def main() -> None:
     print(f"{len(actions)} states ({(~validation).sum()} train / {validation.sum()} validation) from {len(unique_seeds)} episodes")
 
     torch.manual_seed(args.seed)
-    vec_env = build_vec_env(1, args.seed, args.action_mode, args.lookahead_slots)
+    vec_env = build_vec_env(1, args.seed, args.action_mode, args.lookahead_slots, args.freshness_thresholds)
     if vec_env.observation_space.shape[0] != observations.shape[1]:
         raise SystemExit(
             f"Dataset observations have {observations.shape[1]} values but the environment has "
@@ -106,7 +115,7 @@ def main() -> None:
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     model.save(str(output_path))
-    metrics = evaluate(model, args.evaluation_seed_start, args.evaluation_episodes, args.action_mode)
+    metrics = evaluate(model, args.evaluation_seed_start, args.evaluation_episodes, args.action_mode, args.freshness_thresholds)
     print(
         f"Saved {output_path}. Evaluation on {args.evaluation_episodes} held-out seeds: "
         f"weighted AoI {metrics['average_weighted_aoi_float']:.3f}, "

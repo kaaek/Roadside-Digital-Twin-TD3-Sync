@@ -27,7 +27,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from leader_dt.config import SimulationConfig  # noqa: E402
+from leader_dt.config import SimulationConfig, with_freshness_thresholds  # noqa: E402
 from leader_dt.simulator.type_environment import SensorTypeSchedulingEnv  # noqa: E402
 
 DISCOUNT_FACTOR = 0.99
@@ -47,8 +47,10 @@ def _build_teacher(name: str, mpc_window: int):
 
 
 def collect_episode(arguments: tuple) -> dict[str, np.ndarray]:
-    seed, teacher_name, mpc_window, learner_model_path, learner_share, action_mode, lookahead_slots = arguments
-    environment = SensorTypeSchedulingEnv(SimulationConfig(), action_mode=action_mode, lookahead_slots=lookahead_slots)
+    seed, teacher_name, mpc_window, learner_model_path, learner_share, action_mode, lookahead_slots, thresholds = arguments
+    environment = SensorTypeSchedulingEnv(
+        with_freshness_thresholds(SimulationConfig(), thresholds), action_mode=action_mode, lookahead_slots=lookahead_slots
+    )
     teacher = _build_teacher(teacher_name, mpc_window)
     learner = None
     if learner_model_path:
@@ -96,11 +98,19 @@ def main() -> None:
     parser.add_argument("--learner-share", type=float, default=0.5, help="Share of slots where the learner acts (DAgger).")
     parser.add_argument("--action-mode", choices=["type", "rank"], default="type")
     parser.add_argument("--lookahead-slots", type=int, default=0, help="Forecast features for the next L slots (4 recommended).")
+    parser.add_argument(
+        "--freshness-thresholds",
+        type=str,
+        default=None,
+        help="Optional comma-separated tau_max per sensor type (e.g. 5,5,15,10,30,5,30,30). "
+             "Use the same value for dataset building, training, evaluation and the benchmark.",
+    )
     parser.add_argument("--output", type=str, required=True)
     args = parser.parse_args()
 
     tasks = [
-        (seed, args.teacher, args.mpc_window, args.learner_model, args.learner_share, args.action_mode, args.lookahead_slots)
+        (seed, args.teacher, args.mpc_window, args.learner_model, args.learner_share, args.action_mode, args.lookahead_slots,
+         args.freshness_thresholds)
         for seed in range(args.seed_start, args.seed_start + args.episodes)
     ]
     started = time.time()
@@ -121,7 +131,8 @@ def main() -> None:
     dataset = {key: np.concatenate([episode[key] for episode in episodes]) for key in episodes[0]}
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(output_path, action_mode=np.array(args.action_mode), **dataset)
+    np.savez_compressed(output_path, action_mode=np.array(args.action_mode),
+                        freshness_thresholds=np.array(args.freshness_thresholds or ""), **dataset)
     episode_aoi = np.array([episode["episode_weighted_aoi"][0] for episode in episodes])
     print(
         f"Saved {len(dataset['actions'])} labelled states from {len(episodes)} episodes to {output_path}. "

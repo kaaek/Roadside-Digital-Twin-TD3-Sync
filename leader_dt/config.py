@@ -176,3 +176,13 @@ class MonteCarloConfig:
 @dataclass(frozen=True)
 class SensitivityConfig:
     trial_count_per_point: int = constants.DEFAULT_TRIAL_COUNT_PER_SLOT
+
+
+def with_freshness_thresholds(simulation_config: "SimulationConfig", thresholds: str | None) -> "SimulationConfig":
+    """Return the config with per-sensor-type tau_max from a comma-separated string
+    (e.g. "5,5,15,10,30,5,30,30"); None or "" leaves it unchanged (same tau_max for all types)."""
+    from dataclasses import replace as _replace
+    if not thresholds:
+        return simulation_config
+    values = tuple(float(value) for value in str(thresholds).split(",") if value.strip())
+    return _replace(simulation_config, system=_replace(simulation_config.system, freshness_threshold_by_type=values))
