@@ -18,7 +18,8 @@ def mask_function(environment):
     return environment.unwrapped.action_masks()
 
 
-def make_training_env(rank: int, seed: int, action_mode: str = "type", lookahead_slots: int = 0, thresholds: str | None = None):
+def make_training_env(rank: int, seed: int, action_mode: str = "type", lookahead_slots: int = 0, thresholds: str | None = None,
+                      deadline_features: bool = False):
     """Factory for one training environment (top-level so SubprocVecEnv can pickle it on Windows)."""
 
     def _init():
@@ -29,6 +30,7 @@ def make_training_env(rank: int, seed: int, action_mode: str = "type", lookahead
             with_freshness_thresholds(SimulationConfig(random_seed=seed * 1000 + rank), thresholds),
             action_mode=action_mode,
             lookahead_slots=lookahead_slots,
+            deadline_features=deadline_features,
         )
         environment.reset(seed=seed * 1000 + rank)
         return ActionMasker(Monitor(environment), mask_function)
@@ -36,10 +38,11 @@ def make_training_env(rank: int, seed: int, action_mode: str = "type", lookahead
     return _init
 
 
-def build_vec_env(n_envs: int, seed: int, action_mode: str = "type", lookahead_slots: int = 0, thresholds: str | None = None):
+def build_vec_env(n_envs: int, seed: int, action_mode: str = "type", lookahead_slots: int = 0, thresholds: str | None = None,
+                  deadline_features: bool = False):
     from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
 
-    factories = [make_training_env(rank, seed, action_mode, lookahead_slots, thresholds) for rank in range(n_envs)]
+    factories = [make_training_env(rank, seed, action_mode, lookahead_slots, thresholds, deadline_features) for rank in range(n_envs)]
     if n_envs == 1:
         return DummyVecEnv(factories)
     return SubprocVecEnv(factories)

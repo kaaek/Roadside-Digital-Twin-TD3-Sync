@@ -31,6 +31,12 @@ MAX_SENSOR_TYPES: int = len(constants.DEFAULT_SENSOR_DEFINITIONS)
 IDLE_ACTION: int = MAX_SENSOR_TYPES
 PER_TYPE_FEATURE_COUNT: int = 8
 GLOBAL_FEATURE_COUNT: int = 3
+# Optional deadline features (deadline_features=True): per type, appended after the lookahead
+# block, and two extra global features.  Their presence changes the observation size modulo
+# MAX_SENSOR_TYPES (5 instead of 3 global features), which lets wrappers recognise the layout.
+DEADLINE_FEATURE_COUNT: int = 3
+DEADLINE_GLOBAL_FEATURE_COUNT: int = 2
+DEADLINE_HORIZON_SLOTS: int = 8
 
 
 ACTION_MODES: tuple[str, ...] = ("type", "rank", "drank")
@@ -62,6 +68,11 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
     known vehicle motion and the expected data size: the information MPC plans
     with.  Imitation of MPC needs it (L = 4 recommended).
 
+    ``deadline_features=True`` appends, per sensor type, the slots left before its AoI
+    exceeds tau_max (/10), an overdue-next-slot flag, and the first slot within the next 8 at
+    which one of its providers can be polled; and, globally, the shares of types within two
+    slots of their deadline and overdue next slot.
+
     Evaluation wrappers call the ``*_for(mode)`` methods, so models trained in
     either mode, and with any lookahead, can be evaluated in the same environment.
     """
@@ -71,6 +82,7 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
         simulation_config: SimulationConfig | None = None,
         action_mode: str = "type",
         lookahead_slots: int = 0,
+        deadline_features: bool = False,
     ) -> None:
         super().__init__(simulation_config)
         if action_mode not in ACTION_MODES:
@@ -79,8 +91,9 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
             raise ValueError(f"At most {MAX_SENSOR_TYPES} sensor types are supported.")
         self.action_mode = action_mode
         self.lookahead_slots = int(lookahead_slots)
+        self.deadline_features = bool(deadline_features)
         self.action_space = spaces.Discrete(MAX_SENSOR_TYPES + 1)
-        dimension = MAX_SENSOR_TYPES * (PER_TYPE_FEATURE_COUNT + self.lookahead_slots) + GLOBAL_FEATURE_COUNT
+        dimension = self.observation_size(self.lookahead_slots, self.deadline_features)
         self.observation_space = spaces.Box(low=0.0, high=1.0, shape=(dimension,), dtype=np.float32)
         self._candidate_cache = None
 
@@ -183,12 +196,27 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
         return self.build_observation_for(self.action_mode)
 
     @staticmethod
+    def observation_size(lookahead_slots: int, deadline_features: bool) -> int:
+        per_type = PER_TYPE_FEATURE_COUNT + int(lookahead_slots) + (DEADLINE_FEATURE_COUNT if deadline_features else 0)
+        globals_ = GLOBAL_FEATURE_COUNT + (DEADLINE_GLOBAL_FEATURE_COUNT if deadline_features else 0)
+        return MAX_SENSOR_TYPES * per_type + globals_
+
+    @staticmethod
+    def observation_layout_for_size(observation_size: int) -> tuple[int, bool]:
+        """(lookahead length, deadline features) a model was trained with, from its observation size."""
+        size = int(observation_size)
+        for deadline in (False, True):
+            globals_ = GLOBAL_FEATURE_COUNT + (DEADLINE_GLOBAL_FEATURE_COUNT if deadline else 0)
+            if (size - globals_) % MAX_SENSOR_TYPES == 0:
+                lookahead = (size - globals_) // MAX_SENSOR_TYPES - PER_TYPE_FEATURE_COUNT - (DEADLINE_FEATURE_COUNT if deadline else 0)
+                if lookahead >= 0:
+                    return lookahead, deadline
+        raise ValueError(f"Observation size {observation_size} does not match SensorTypeSchedulingEnv.")
+
+    @staticmethod
     def lookahead_slots_for_observation_size(observation_size: int) -> int:
         """Recover the lookahead length a model was trained with from its observation size."""
-        lookahead = (int(observation_size) - GLOBAL_FEATURE_COUNT) // MAX_SENSOR_TYPES - PER_TYPE_FEATURE_COUNT
-        if lookahead < 0 or MAX_SENSOR_TYPES * (PER_TYPE_FEATURE_COUNT + lookahead) + GLOBAL_FEATURE_COUNT != observation_size:
-            raise ValueError(f"Observation size {observation_size} does not match SensorTypeSchedulingEnv.")
-        return lookahead
+        return SensorTypeSchedulingEnv.observation_layout_for_size(observation_size)[0]
 
     def _forecast_upload_quality(self, lookahead_slots: int) -> np.ndarray:
         """Per type and future slot k = 1..L: quality of its best upload, 1 - min(reset, 5) / 5 (0 = none).
@@ -245,7 +273,7 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
                 quality[sensor_type, k - 1] = max(quality[sensor_type, k - 1], 1.0 - min(reset_value, 5.0) / 5.0)
         return quality
 
-    def build_observation_for(self, mode: str, lookahead_slots: int | None = None) -> np.ndarray:
+    def build_observation_for(self, mode: str, lookahead_slots: int | None = None, deadline_features: bool | None = None) -> np.ndarray:
         config = self.simulation_config
         system = config.system
         tau_by_type = system.freshness_threshold_array(self.scenario.sensor_type_count)
@@ -264,11 +292,27 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
         exit_slots = last_carrier_exit_slots_by_sensor_type(self)
         index_scale = np.log1p(float(np.max(weights)) * (3.0 * tau + 1.0) * (3.0 * tau + 2.0))
         lookahead = self.lookahead_slots if lookahead_slots is None else int(lookahead_slots)
-        features = np.zeros((MAX_SENSOR_TYPES, PER_TYPE_FEATURE_COUNT + lookahead), dtype=np.float64)
-        forecast = self._forecast_upload_quality(lookahead) if lookahead else None
+        deadline = self.deadline_features if deadline_features is None else bool(deadline_features)
+        extra = DEADLINE_FEATURE_COUNT if deadline else 0
+        features = np.zeros((MAX_SENSOR_TYPES, PER_TYPE_FEATURE_COUNT + lookahead + extra), dtype=np.float64)
+        forecast_slots = max(lookahead, DEADLINE_HORIZON_SLOTS if deadline else 0)
+        forecast = self._forecast_upload_quality(forecast_slots) if forecast_slots else None
         for row, s in enumerate(self._row_order(mode)):
-            if forecast is not None:
-                features[row, PER_TYPE_FEATURE_COUNT:] = forecast[s]
+            if lookahead:
+                features[row, PER_TYPE_FEATURE_COUNT:PER_TYPE_FEATURE_COUNT + lookahead] = forecast[s][:lookahead]
+            if deadline:
+                # Deadline features: slots left before AoI exceeds tau_max (/10); whether the type
+                # becomes overdue next slot; and the first slot (0 = now, k/H for k slots ahead,
+                # 1 = none within H) at which a provider of the type can be polled.
+                base = PER_TYPE_FEATURE_COUNT + lookahead
+                features[row, base] = (tau_by_type[s] - aoi[s]) / 10.0
+                features[row, base + 1] = 1.0 if aoi[s] + 1.0 > tau_by_type[s] else 0.0
+                if s in candidates:
+                    first = 0.0
+                else:
+                    ahead = np.nonzero(forecast[s][:DEADLINE_HORIZON_SLOTS] > 0.0)[0]
+                    first = (ahead[0] + 1) / DEADLINE_HORIZON_SLOTS if ahead.size else 1.0
+                features[row, base + 2] = first
             features[row, 0] = aoi[s] / (3.0 * tau_by_type[s])
             features[row, 1] = weights[s] / float(np.max(weights))
             features[row, 5] = provider_count[s] / 10.0
@@ -285,4 +329,10 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
             self.state.cpu_backlog_cycles_float / slot_capacity,
             0.5 + 0.5 * (remaining_capacity - self.state.cpu_backlog_cycles_float) / (slot_capacity * horizon),
         ])
+        if deadline:
+            slack = tau_by_type - aoi
+            global_features = np.concatenate([global_features, [
+                np.sum(slack <= 2.0) / type_count,       # types within two slots of their deadline
+                np.sum(aoi + 1.0 > tau_by_type) / type_count,   # types overdue next slot
+            ]])
         return np.clip(np.concatenate([features.ravel(), global_features]), 0.0, 1.0).astype(np.float32)

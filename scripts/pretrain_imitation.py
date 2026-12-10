@@ -40,6 +40,8 @@ def main() -> None:
         help="Optional comma-separated tau_max per sensor type (e.g. 5,5,15,10,30,5,30,30). "
              "Use the same value for dataset building, training, evaluation and the benchmark.",
     )
+    parser.add_argument("--deadline-features", action="store_true",
+                        help="Add per-type deadline features to the observation (must match between dataset, training and evaluation).")
     parser.add_argument("--output", type=str, required=True)
     args = parser.parse_args()
 
@@ -54,6 +56,9 @@ def main() -> None:
     for part in parts:
         if "freshness_thresholds" in part and str(part["freshness_thresholds"]) != (args.freshness_thresholds or ""):
             raise SystemExit(f"Dataset was built with --freshness-thresholds '{part['freshness_thresholds']}'; pass the same value here.")
+        dataset_deadline = bool(part["deadline_features"]) if "deadline_features" in part else False
+        if dataset_deadline != bool(args.deadline_features):
+            raise SystemExit("Dataset and --deadline-features do not match.")
         if "action_mode" in part and str(part["action_mode"]) != args.action_mode:
             raise SystemExit(f"Dataset action mode {part['action_mode']} does not match --action-mode {args.action_mode}.")
     # Split by episode so validation states come from unseen scenarios.
@@ -64,7 +69,7 @@ def main() -> None:
     print(f"{len(actions)} states ({(~validation).sum()} train / {validation.sum()} validation) from {len(unique_seeds)} episodes")
 
     torch.manual_seed(args.seed)
-    vec_env = build_vec_env(1, args.seed, args.action_mode, args.lookahead_slots, args.freshness_thresholds)
+    vec_env = build_vec_env(1, args.seed, args.action_mode, args.lookahead_slots, args.freshness_thresholds, args.deadline_features)
     if vec_env.observation_space.shape[0] != observations.shape[1]:
         raise SystemExit(
             f"Dataset observations have {observations.shape[1]} values but the environment has "

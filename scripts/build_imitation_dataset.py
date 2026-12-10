@@ -47,9 +47,10 @@ def _build_teacher(name: str, mpc_window: int):
 
 
 def collect_episode(arguments: tuple) -> dict[str, np.ndarray]:
-    seed, teacher_name, mpc_window, learner_model_path, learner_share, action_mode, lookahead_slots, thresholds = arguments
+    seed, teacher_name, mpc_window, learner_model_path, learner_share, action_mode, lookahead_slots, thresholds, deadline_features = arguments
     environment = SensorTypeSchedulingEnv(
-        with_freshness_thresholds(SimulationConfig(), thresholds), action_mode=action_mode, lookahead_slots=lookahead_slots
+        with_freshness_thresholds(SimulationConfig(), thresholds), action_mode=action_mode, lookahead_slots=lookahead_slots,
+        deadline_features=deadline_features,
     )
     teacher = _build_teacher(teacher_name, mpc_window)
     learner = None
@@ -105,12 +106,14 @@ def main() -> None:
         help="Optional comma-separated tau_max per sensor type (e.g. 5,5,15,10,30,5,30,30). "
              "Use the same value for dataset building, training, evaluation and the benchmark.",
     )
+    parser.add_argument("--deadline-features", action="store_true",
+                        help="Add per-type deadline features to the observation (must match between dataset, training and evaluation).")
     parser.add_argument("--output", type=str, required=True)
     args = parser.parse_args()
 
     tasks = [
         (seed, args.teacher, args.mpc_window, args.learner_model, args.learner_share, args.action_mode, args.lookahead_slots,
-         args.freshness_thresholds)
+         args.freshness_thresholds, args.deadline_features)
         for seed in range(args.seed_start, args.seed_start + args.episodes)
     ]
     started = time.time()
@@ -132,7 +135,8 @@ def main() -> None:
     output_path = Path(args.output)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(output_path, action_mode=np.array(args.action_mode),
-                        freshness_thresholds=np.array(args.freshness_thresholds or ""), **dataset)
+                        freshness_thresholds=np.array(args.freshness_thresholds or ""),
+                        deadline_features=np.array(bool(args.deadline_features)), **dataset)
     episode_aoi = np.array([episode["episode_weighted_aoi"][0] for episode in episodes])
     print(
         f"Saved {len(dataset['actions'])} labelled states from {len(episodes)} episodes to {output_path}. "

@@ -76,12 +76,13 @@ class MaskablePpoPolicyWrapper:
         self.action_mode = action_mode
         from leader_dt.simulator.type_environment import SensorTypeSchedulingEnv
 
-        # The lookahead length is read from the model's observation size.
-        self.lookahead_slots = SensorTypeSchedulingEnv.lookahead_slots_for_observation_size(model.observation_space.shape[0])
+        # The lookahead length and deadline features are read from the model's observation size.
+        self.lookahead_slots, self.deadline_features = SensorTypeSchedulingEnv.observation_layout_for_size(
+            model.observation_space.shape[0])
 
     def select_action(self, environment):
         base_environment = unwrap_leader_environment(environment)
-        observation = base_environment.build_observation_for(self.action_mode, self.lookahead_slots)
+        observation = base_environment.build_observation_for(self.action_mode, self.lookahead_slots, self.deadline_features)
         action, _ = self.model.predict(
             observation,
             action_masks=base_environment.action_masks_for(self.action_mode),

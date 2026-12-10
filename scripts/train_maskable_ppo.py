@@ -46,6 +46,8 @@ def main() -> None:
         help="Optional comma-separated tau_max per sensor type (e.g. 5,5,15,10,30,5,30,30). "
              "Use the same value for dataset building, training, evaluation and the benchmark.",
     )
+    parser.add_argument("--deadline-features", action="store_true",
+                        help="Add per-type deadline features to the observation (must match between dataset, training and evaluation).")
     parser.add_argument("--output-dir", type=str, required=True)
     args = parser.parse_args()
 
@@ -54,7 +56,8 @@ def main() -> None:
     output_dir = Path(args.output_dir)
     (output_dir / "models").mkdir(parents=True, exist_ok=True)
     (output_dir / "metrics").mkdir(parents=True, exist_ok=True)
-    vec_env = build_vec_env(args.n_envs, args.seed, args.action_mode, args.lookahead_slots, args.freshness_thresholds)
+    vec_env = build_vec_env(args.n_envs, args.seed, args.action_mode, args.lookahead_slots, args.freshness_thresholds,
+                            args.deadline_features)
     model = build_model(
         vec_env, seed=args.seed, learning_rate=args.learning_rate, n_steps=args.n_steps,
         batch_size=args.batch_size, n_epochs=args.n_epochs, gamma=args.gamma,
