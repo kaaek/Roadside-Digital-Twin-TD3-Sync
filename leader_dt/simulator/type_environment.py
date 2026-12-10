@@ -210,7 +210,8 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
     def build_observation_for(self, mode: str, lookahead_slots: int | None = None) -> np.ndarray:
         config = self.simulation_config
         system = config.system
-        tau = float(system.freshness_threshold_slots)
+        tau_by_type = system.freshness_threshold_array(self.scenario.sensor_type_count)
+        tau = float(np.max(tau_by_type))
         horizon = float(system.time_horizon_slots)
         slot_capacity = system.leader_cpu_frequency_cycles_per_second * system.slot_duration_seconds
         type_count = self.scenario.sensor_type_count
@@ -230,7 +231,7 @@ class SensorTypeSchedulingEnv(LeaderSynchronizationEnv):
         for row, s in enumerate(self._row_order(mode)):
             if forecast is not None:
                 features[row, PER_TYPE_FEATURE_COUNT:] = forecast[s]
-            features[row, 0] = aoi[s] / (3.0 * tau)
+            features[row, 0] = aoi[s] / (3.0 * tau_by_type[s])
             features[row, 1] = weights[s] / float(np.max(weights))
             features[row, 5] = provider_count[s] / 10.0
             features[row, 6] = exit_slots[s] / horizon

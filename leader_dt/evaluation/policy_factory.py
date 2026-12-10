@@ -6,7 +6,13 @@ import re
 from typing import Any
 
 from leader_dt import constants
-from leader_dt.baselines.greedy import GreedyMaxAoiBestProviderPolicy, GreedyMaxAoiPolicy, GreedyWeightedAoiPolicy, ProximityGreedyPolicy
+from leader_dt.baselines.greedy import (
+    GreedyMaxAoiBestProviderPolicy,
+    GreedyMaxAoiPolicy,
+    GreedyWeightedAoiPolicy,
+    ProximityGreedyPolicy,
+    WeightedGreedyBestProviderPolicy,
+)
 from leader_dt.baselines.index_policy import DeadlineAwareWhittlePolicy, WhittleIndexPolicy
 from leader_dt.evaluation.monte_carlo import TrainedModelGroup
 
@@ -110,6 +116,8 @@ def build_policy_dictionary(
         "Proximity Greedy": ProximityGreedyPolicy(),
         "Max-AoI Greedy": GreedyMaxAoiPolicy(),
         "Max-AoI Greedy (best provider)": GreedyMaxAoiBestProviderPolicy(),
+        "Weighted Greedy (best provider)": WeightedGreedyBestProviderPolicy(),
+        "Weighted Greedy (best provider, deadline-aware)": WeightedGreedyBestProviderPolicy(deadline_aware=True),
         "Whittle Index": WhittleIndexPolicy(),
         "Deadline-aware Whittle": DeadlineAwareWhittlePolicy(),
     }

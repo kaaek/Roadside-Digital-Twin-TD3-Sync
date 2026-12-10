@@ -13,6 +13,19 @@ class SystemConfig:
     sensor_type_count: int = constants.DEFAULT_SENSOR_TYPE_COUNT
     sensors_per_vehicle: int = constants.DEFAULT_SENSORS_PER_VEHICLE
     freshness_threshold_slots: int = constants.DEFAULT_FRESHNESS_THRESHOLD_SLOTS
+    # Optional maximum AoI per sensor type (slots), in sensor-type order.  None (default):
+    # freshness_threshold_slots for every type, i.e. the original model.
+    freshness_threshold_by_type: tuple | None = None
+
+    def freshness_threshold_array(self, type_count: int):
+        """tau_max of every sensor type as an array of length type_count."""
+        import numpy as np
+        if self.freshness_threshold_by_type is None:
+            return np.full(int(type_count), float(self.freshness_threshold_slots))
+        values = np.asarray(self.freshness_threshold_by_type, dtype=np.float64)
+        if values.size < type_count:
+            raise ValueError(f"freshness_threshold_by_type has {values.size} values; {type_count} sensor types are used.")
+        return values[: int(type_count)]
     accuracy_threshold: float = constants.DEFAULT_ACCURACY_THRESHOLD
     leader_cpu_frequency_cycles_per_second: float = constants.DEFAULT_LEADER_CPU_FREQUENCY_CYCLES_PER_SECOND
     include_leader_as_provider: bool = False

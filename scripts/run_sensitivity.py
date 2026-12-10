@@ -8,6 +8,7 @@ arguments for multi-RL-model sensitivity plots.
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 from pathlib import Path
 import sys
 
@@ -82,6 +83,13 @@ def main() -> None:
     )
     parser.add_argument("--include-mpc", action="store_true", help="Also evaluate the rolling-horizon MILP policy.")
     parser.add_argument("--mpc-window", type=int, default=8)
+    parser.add_argument(
+        "--freshness-thresholds",
+        type=str,
+        default=None,
+        help="Optional comma-separated tau_max per sensor type, in sensor-type order "
+             "(e.g. 5,5,10,10,20,8,30,30).  Omit to use the same tau_max for every type.",
+    )
     parser.add_argument("--include-milp", action="store_true", help="Also evaluate the offline MILP optimum (benchmark).")
     parser.add_argument("--milp-time-limit", type=float, default=300.0)
     parser.add_argument("--milp-candidates", type=int, default=3,
@@ -102,6 +110,14 @@ def main() -> None:
     args = parser.parse_args()
 
     simulation_config = SimulationConfig(random_seed=args.seed_start)
+    if args.freshness_thresholds:
+        simulation_config = replace(
+            simulation_config,
+            system=replace(
+                simulation_config.system,
+                freshness_threshold_by_type=tuple(float(value) for value in args.freshness_thresholds.split(",")),
+            ),
+        )
     evaluator = SensitivityEvaluator(simulation_config)
     sensitivity_results = evaluator.run_sweep_with_trials(
         parameter_name=args.parameter,

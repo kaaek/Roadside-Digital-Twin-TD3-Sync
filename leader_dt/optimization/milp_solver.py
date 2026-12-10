@@ -14,7 +14,7 @@ Formulation (slots t = t0 .. t_end - 1, sensor types s, candidate pairs i at t):
        eta delta_i b_i(t) <= x_i(t) <= min(delta_i, R_i(t) zeta) b_i(t)   (4d, 4f, 4g)
        A_s(t+1) >= A_s(t) + 1 - M sum_{i in s} b_i(t)             (Eq. 2, no refresh)
        A_s(t+1) >= sum_{i in s} [(a_i(t) + g_i) b_i(t) + x_i(t) / (R_i(t) zeta)]   (Eq. 2, refresh)
-       e_s(t+1) >= A_s(t+1) - tau_max,  e >= 0                    (4b, soft, large rho)
+       e_s(t+1) >= A_s(t+1) - tau_s,  e >= 0                      (4b, soft, large rho; tau_s per type)
        C(t+1) >= C(t) + sum_i kappa_i x_i(t) - f zeta, C >= 0      (Eq. 3)
        C(T_exit) = 0                                              (4e)
        sum_{t : sample of i at t is the same} b_i(t) <= 1         (an upload consumes the sample)
@@ -193,10 +193,11 @@ class MilpScheduler:
         start_slot = int(start_state.time_slot_index)
         end_slot = horizon if window_slots is None else min(horizon, start_slot + int(window_slots))
         slot_count = end_slot - start_slot
-        tau = float(config.system.freshness_threshold_slots)
         slot_capacity = config.system.leader_cpu_frequency_cycles_per_second * config.system.slot_duration_seconds
         weights = environment.scenario.priority_weight_array_by_sensor_type()
         type_count = len(weights)
+        tau_by_type = config.system.freshness_threshold_array(type_count)
+        tau = float(np.max(tau_by_type))
         table = _candidate_table(environment, start_state, end_slot, data_mode)
         if self.max_candidates_per_type_slot:
             # Keep, for each slot and sensor type, the K candidates with the smallest reset value
@@ -269,7 +270,7 @@ class MilpScheduler:
                         refresh += [(index, -table[index].fixed_delay_slots),
                                     (x_col(index), -table[index].slots_per_bit * bit_scale)]
                     add_row(refresh, 0.0, np.inf)
-                add_row([(slack_col(s, k + 1), 1.0), (aoi_col(s, k + 1), -1.0)], -tau, np.inf)
+                add_row([(slack_col(s, k + 1), 1.0), (aoi_col(s, k + 1), -1.0)], -tau_by_type[s], np.inf)
             entries = [(cpu_col(k + 1), 1.0)] + [(x_col(index), -table[index].cycles_per_bit * bit_scale / cpu_scale) for index in by_slot[k]]
             if k == 0:
                 add_row(entries, start_state.cpu_backlog_cycles_float / cpu_scale - 1.0, np.inf)
@@ -282,7 +283,7 @@ class MilpScheduler:
         # reset value among the type-s candidates of slot j.  A continuous assignment y picks
         # that slot (y <= sum of the type-s binaries of j); refreshes older than L slots, or
         # none since the start, give A_s(m) >= min(L, A_s(start) + m).
-        lookback = int(tau) + 2
+        lookback = min(int(tau) + 2, slot_count + 1)
         y_entries = []
         extra = variable_count
         rmin = {}

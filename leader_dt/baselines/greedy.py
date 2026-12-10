@@ -329,8 +329,7 @@ class ProximityGreedyPolicy:
         distance = dynamics.compute_distance_array_by_pair(state)
         sensor_type = scenario.sensor_type_index_array_by_pair()
         aoi = state.sensor_type_aoi_slots_array
-        tau = (np.asarray(system.freshness_threshold_by_type, dtype=np.float64)
-               if getattr(system, "freshness_threshold_by_type", None) else np.full(aoi.shape, float(system.freshness_threshold_slots)))
+        tau = system.freshness_threshold_array(len(aoi))
         urgent = [p for p in feasible if aoi[sensor_type[p]] + 1.0 > tau[sensor_type[p]]]
         pool = urgent or feasible
         chosen = min(pool, key=lambda p: (distance[p], -aoi[sensor_type[p]]))
@@ -368,4 +367,34 @@ class GreedyMaxAoiBestProviderPolicy:
             return PairSchedulingRequest(None, accuracy)
         aoi = environment.state.sensor_type_aoi_slots_array
         chosen = max(candidates.values(), key=lambda c: (aoi[c.sensor_type_index], -c.reset_aoi_slots))
+        return PairSchedulingRequest(chosen.pair_index, accuracy)
+
+
+class WeightedGreedyBestProviderPolicy:
+    """Refresh the sensor type with the largest w_s * A_s through its best provider (the CPU-safe
+    feasible pair with the smallest reset value: freshest sample, fastest upload).
+
+    deadline_aware=True: sensor types whose AoI would exceed their tau_max in the next slot are
+    served first (the most overdue relative to its own tau_max).
+    """
+
+    def __init__(self, deadline_aware: bool = False) -> None:
+        self.deadline_aware = bool(deadline_aware)
+
+    def select_action(self, environment) -> PairSchedulingRequest:
+        from leader_dt.simulator.provider_rule import best_provider_by_sensor_type
+        system = environment.simulation_config.system
+        accuracy = system.accuracy_threshold
+        candidates = best_provider_by_sensor_type(environment, cpu_guard=True)
+        if not candidates:
+            return PairSchedulingRequest(None, accuracy)
+        weights = environment.scenario.priority_weight_array_by_sensor_type()
+        aoi = environment.state.sensor_type_aoi_slots_array
+        if self.deadline_aware:
+            tau = system.freshness_threshold_array(len(aoi))
+            urgent = [c for c in candidates.values() if aoi[c.sensor_type_index] + 1.0 > tau[c.sensor_type_index]]
+            if urgent:
+                chosen = max(urgent, key=lambda c: (aoi[c.sensor_type_index] - tau[c.sensor_type_index], -c.reset_aoi_slots))
+                return PairSchedulingRequest(chosen.pair_index, accuracy)
+        chosen = max(candidates.values(), key=lambda c: (weights[c.sensor_type_index] * aoi[c.sensor_type_index], -c.reset_aoi_slots))
         return PairSchedulingRequest(chosen.pair_index, accuracy)

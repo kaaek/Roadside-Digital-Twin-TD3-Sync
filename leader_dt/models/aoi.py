@@ -5,8 +5,10 @@ import numpy as np
 from leader_dt import constants
 
 class AoiTransitionModel:
-    def __init__(self, freshness_threshold_slots: int) -> None:
-        self.freshness_threshold_slots = int(freshness_threshold_slots)
+    def __init__(self, freshness_threshold_slots) -> None:
+        # A scalar (same tau_max for every type) or one value per sensor type.
+        self.freshness_threshold_slots = (np.asarray(freshness_threshold_slots, dtype=np.float64)
+                                          if np.ndim(freshness_threshold_slots) else int(freshness_threshold_slots))
 
     def compute_transmission_delay_slots(self, collected_bits_float: float, uplink_rate_bits_per_second: float, slot_duration_seconds: float) -> float:
         denominator = max(uplink_rate_bits_per_second * slot_duration_seconds, constants.EPSILON_FLOAT)
@@ -25,6 +27,9 @@ class AoiTransitionModel:
             if active_mask.shape[0] != aoi_array.shape[0]:
                 raise ValueError("active_pair_mask_array must have the same length as aoi_slots_array.")
             aoi_array = aoi_array[active_mask]
+            threshold = self.freshness_threshold_slots
+            if np.ndim(threshold):
+                return int(np.sum(aoi_array > np.asarray(threshold)[active_mask]))
         return int(np.sum(aoi_array > self.freshness_threshold_slots))
 
 

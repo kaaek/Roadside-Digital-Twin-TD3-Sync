@@ -31,7 +31,7 @@ class WhittleIndexPolicy:
 
 class DeadlineAwareWhittlePolicy:
     """Whittle index, except that sensor types whose AoI would exceed tau_max in the next slot
-    are served first (the most overdue of them).  A strong rule-based scheduler for (4b)."""
+    are served first (the most overdue of them, relative to its own tau_max).  A strong rule-based scheduler for (4b)."""
 
     def select_action(self, environment) -> PairSchedulingRequest:
         system = environment.simulation_config.system
@@ -41,9 +41,10 @@ class DeadlineAwareWhittlePolicy:
             return PairSchedulingRequest(None, accuracy)
         weights = environment.scenario.priority_weight_array_by_sensor_type()
         aoi = environment.state.sensor_type_aoi_slots_array
-        urgent = [c for c in candidates.values() if aoi[c.sensor_type_index] + 1.0 > system.freshness_threshold_slots]
+        tau = system.freshness_threshold_array(len(aoi))
+        urgent = [c for c in candidates.values() if aoi[c.sensor_type_index] + 1.0 > tau[c.sensor_type_index]]
         if urgent:
-            chosen = max(urgent, key=lambda c: (aoi[c.sensor_type_index], -c.reset_aoi_slots))
+            chosen = max(urgent, key=lambda c: (aoi[c.sensor_type_index] - tau[c.sensor_type_index], -c.reset_aoi_slots))
         else:
             chosen = max(candidates.values(),
                          key=lambda c: whittle_index(weights[c.sensor_type_index], aoi[c.sensor_type_index], c.reset_aoi_slots))

@@ -63,7 +63,7 @@ class LeaderSynchronizationEnv(gym.Env):
             simulation_config=self.simulation_config,
             scenario=self.scenario,
             uplink_rate_model=UplinkRateModel(self.simulation_config.communication),
-            aoi_transition_model=AoiTransitionModel(self.simulation_config.system.freshness_threshold_slots),
+            aoi_transition_model=AoiTransitionModel(self.simulation_config.system.freshness_threshold_by_type or self.simulation_config.system.freshness_threshold_slots),
             cpu_backlog_model=CpuBacklogModel(self.simulation_config.system.leader_cpu_frequency_cycles_per_second),
             accuracy_model=AccuracyModel(self.simulation_config.system.accuracy_threshold),
         )

@@ -27,7 +27,7 @@ class LeaderSynchronizationDynamics:
         self.simulation_config = simulation_config
         self.scenario = scenario
         self.uplink_rate_model = uplink_rate_model or UplinkRateModel(simulation_config.communication)
-        self.aoi_transition_model = aoi_transition_model or AoiTransitionModel(simulation_config.system.freshness_threshold_slots)
+        self.aoi_transition_model = aoi_transition_model or AoiTransitionModel(simulation_config.system.freshness_threshold_by_type or simulation_config.system.freshness_threshold_slots)
         self.cpu_backlog_model = cpu_backlog_model or CpuBacklogModel(simulation_config.system.leader_cpu_frequency_cycles_per_second)
         self.accuracy_model = accuracy_model or AccuracyModel(simulation_config.system.accuracy_threshold)
         self.objective = WeightedAoiObjective(scenario.priority_weight_array_by_sensor_type())
