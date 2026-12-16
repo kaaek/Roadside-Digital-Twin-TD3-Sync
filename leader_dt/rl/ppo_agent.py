@@ -53,6 +53,7 @@ class PpoTrainer:
                 vf=list(self.training_config.critic_hidden_layers),
             ),
             activation_fn=torch.nn.ReLU,
+            log_std_init=self.training_config.log_std_init,
         )
         return PPO(
             "MlpPolicy",

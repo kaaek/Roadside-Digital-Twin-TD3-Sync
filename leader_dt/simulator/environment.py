@@ -21,8 +21,9 @@ from leader_dt.simulator.recorder import EpisodeRecord, StepRecord
 class LeaderSynchronizationEnv(gym.Env):
     """Vehicle-sensor choice upload scheduling environment.
 
-    Action: one weight per pair feature plus one requested accuracy fraction; the
-    feasible pair with the highest weighted feature score is scheduled.  Heuristic
+    Action: one weight per pair feature plus one requested accuracy, all in [-1, 1];
+    the feasible pair with the highest weighted feature score is scheduled and the
+    accuracy is mapped to [eta_acc, 1].  Heuristic
     baselines pass a ``PairSchedulingRequest`` to ``step`` instead.
     Observation: see ``ObservationBuilder``.
     Seeding: ``reset(seed=s)`` regenerates the scenario deterministically from
@@ -39,12 +40,16 @@ class LeaderSynchronizationEnv(gym.Env):
         self.observation_builder = ObservationBuilder(self.simulation_config)
         self.reward_calculator = RewardCalculator(self.simulation_config)
         self.pair_feature_builder = PairFeatureBuilder(self.simulation_config)
-        self.action_decoder = ActionDecoder(feature_count=PAIR_FEATURE_COUNT)
+        self.action_decoder = ActionDecoder(
+            feature_count=PAIR_FEATURE_COUNT,
+            minimum_accuracy=self.simulation_config.system.accuracy_threshold,
+        )
         self.dynamics = self._build_dynamics()
         self.state = None
         self.episode_record = EpisodeRecord()
         self.random_generator = np.random.default_rng(self.simulation_config.random_seed)
-        self.action_space = spaces.Box(low=0.0, high=1.0, shape=(self.action_decoder.action_dimension,), dtype=np.float32)
+        # Symmetric [-1, 1] box, as Stable-Baselines3 recommends for Gaussian (PPO) and TD3 policies.
+        self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(self.action_decoder.action_dimension,), dtype=np.float32)
         self.observation_space = self.observation_builder.build_observation_space(self.scenario)
 
     def build_pair_feature_matrix(self) -> np.ndarray:
@@ -86,6 +91,7 @@ class LeaderSynchronizationEnv(gym.Env):
                 feasible_pair_indices,
                 available_data_size_bits_array,
                 uplink_capacity_bits_array,
+                minimum_accuracy=self.simulation_config.system.accuracy_threshold,
             )
         return self.action_decoder.decode_rl_action(
             raw_action_array=action,
@@ -130,7 +136,7 @@ class LeaderSynchronizationEnv(gym.Env):
                 active_sensor_type_count=transition_info.get("active_sensor_type_count_integer", int(np.sum(active_sensor_type_mask_array))),
             ),
             next_state.sensor_type_aoi_slots_array,
-            active_sensor_type_mask_array,
+            None,  # metrics cover every sensor type, as in (4a)-(4b)
         )
         terminated = next_state.time_slot_index >= self.simulation_config.system.time_horizon_slots
         truncated = False

@@ -30,17 +30,17 @@ DEFAULT_PENALIZED_OBJECTIVE_WEIGHTS = PenalizedObjectiveWeights()
 
 @dataclass(frozen=True)
 class SmoothRewardPenaltyWeights:
-    """Weights for smooth training-reward penalties.
+    """Weights of the training-reward penalties (see ``leader_dt/rl/reward.py``).
 
     These weights are separate from ``PenalizedObjectiveWeights`` because the
     training reward should be shaped and gradual, while reporting metrics should
     remain directly interpretable.
     """
 
+    # Constraint (4b): weighted squared excess of AoI over tau_max.
     freshness_slack_weight: float = 25.0
-    accuracy_shortfall_weight: float = 20.0
-    cpu_backlog_weight: float = 5.0
-    terminal_cpu_backlog_weight: float = 20.0
+    # Constraint (4e): CPU backlog that can no longer be processed before T_exit.
+    undrainable_cpu_backlog_weight: float = 20.0
     softplus_sharpness: float = 5.0
 
 
