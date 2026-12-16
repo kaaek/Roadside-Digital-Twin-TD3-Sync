@@ -217,9 +217,10 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Results
+# Results (datasets, trained models, sweep CSVs and figures)
+results/
 *.csv
-*.json
+*.npz
 *.zip
 *.png
 *.pdf

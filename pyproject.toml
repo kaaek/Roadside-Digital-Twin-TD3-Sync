@@ -4,19 +4,23 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "leader-dt"
-version = "0.2.0"
-description = "Leader-assisted Digital Twin synchronization under RSU failure"
+version = "1.0.0"
+description = "Leader-assisted digital twin synchronization under roadside-unit failure"
+readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = [
   "numpy>=1.24",
+  "scipy>=1.11",
   "gymnasium>=0.29",
-  "stable-baselines3>=2.3",
   "torch>=2.0",
+  "stable-baselines3>=2.3",
+  "sb3-contrib>=2.3",
   "matplotlib>=3.7",
-  "tensorboard>=2.14",
-  "z3-solver>=4.12",
-  "SciencePlots>=2.1",
 ]
+
+[project.optional-dependencies]
+test = ["pytest>=8.0"]
 
 [tool.setuptools.packages.find]
 include = ["leader_dt*"]
