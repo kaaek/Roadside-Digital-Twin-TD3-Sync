@@ -6,28 +6,42 @@ the next slot, and upload exactly ``accuracy_threshold`` of the chosen sample.
 """
 from __future__ import annotations
 
-from leader_dt.providers import best_providers
 from leader_dt.simulator import Request
 
 
+def _cpu_safe_feasible_pairs(environment) -> list[int]:
+    """Sensors that can be polled now and whose CPU work fits in the capacity left before the leader exits."""
+    system = environment.config.system
+    simulator, state = environment.simulator, environment.state
+    capacity_left = system.slot_cpu_capacity * (system.horizon_slots - state.slot) - state.cpu_backlog
+    return [p for p in simulator.feasible_pairs(state)
+            if system.accuracy_threshold * state.pending_size[p] * simulator.pair_cpu_cycles_per_bit[p] <= capacity_left + 1.0e-6]
+
+
 class MaxAoiGreedy:
-    """Refresh the sensor type with the largest AoI through its best provider (freshest sample,
-    fastest upload).  Types about to exceed tau_s come first, the most overdue first."""
+    """Refresh the sensor type with the largest AoI, polled on the closest vehicle that carries it.
+    Types about to exceed tau_s come first, the most overdue first.  As in the proximity greedy,
+    only sensors whose CPU work can still be processed before the leader leaves are considered."""
 
     def select_action(self, environment) -> Request:
         system = environment.config.system
+        simulator, state, scenario = environment.simulator, environment.state, environment.scenario
         accuracy = system.accuracy_threshold
-        candidates = best_providers(environment.simulator, environment.state)
-        if not candidates:
+        feasible = _cpu_safe_feasible_pairs(environment)
+        if not feasible:
             return Request(None, accuracy)
-        aoi = environment.state.type_aoi
+        sensor_type = scenario.pair_sensor_type
+        aoi = state.type_aoi
         tau = system.max_aoi_array()[: len(aoi)]
-        urgent = [c for c in candidates.values() if aoi[c.sensor_type] + 1.0 > tau[c.sensor_type]]
+        types = {int(sensor_type[p]) for p in feasible}
+        urgent = [s for s in types if aoi[s] + 1.0 > tau[s]]
         if urgent:
-            chosen = max(urgent, key=lambda c: (aoi[c.sensor_type] - tau[c.sensor_type], -c.reset_aoi))
+            chosen_type = max(urgent, key=lambda s: (aoi[s] - tau[s], -s))
         else:
-            chosen = max(candidates.values(), key=lambda c: (aoi[c.sensor_type], -c.reset_aoi))
-        return Request(chosen.pair, accuracy)
+            chosen_type = max(types, key=lambda s: (aoi[s], -s))
+        distance = simulator.distance_to_leader(state)
+        chosen = min((p for p in feasible if sensor_type[p] == chosen_type), key=lambda p: distance[p])
+        return Request(int(chosen), accuracy)
 
 
 class ProximityGreedy:
@@ -39,11 +53,7 @@ class ProximityGreedy:
         system = environment.config.system
         simulator, state, scenario = environment.simulator, environment.state, environment.scenario
         accuracy = system.accuracy_threshold
-        size = state.pending_size
-        cycles_per_bit = simulator.pair_cpu_cycles_per_bit
-        capacity_left = system.slot_cpu_capacity * (system.horizon_slots - state.slot) - state.cpu_backlog
-        feasible = [p for p in simulator.feasible_pairs(state)
-                    if accuracy * size[p] * cycles_per_bit[p] <= capacity_left + 1.0e-6]
+        feasible = _cpu_safe_feasible_pairs(environment)
         if not feasible:
             return Request(None, accuracy)
         distance = simulator.distance_to_leader(state)

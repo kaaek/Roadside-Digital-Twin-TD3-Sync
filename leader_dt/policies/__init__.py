@@ -6,7 +6,6 @@ from leader_dt.policies.milp import Mpc, OfflineMilp
 
 POLICIES = ("milp", "learned_scheduler", "mpc", "max_aoi_greedy", "proximity_greedy")
 # Names written by earlier versions of the scripts, read as the current ones.
-LEGACY_NAMES = {"learned_type": "learned_scheduler", "maxaoi_unweighted": "max_aoi_greedy",
-                "proximity_unweighted": "proximity_greedy"}
+LEGACY_NAMES = {"learned_type": "learned_scheduler", "proximity_unweighted": "proximity_greedy"}
 
 __all__ = ["MaxAoiGreedy", "ProximityGreedy", "Mpc", "OfflineMilp", "POLICIES", "LEGACY_NAMES"]

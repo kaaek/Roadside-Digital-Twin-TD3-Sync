@@ -80,9 +80,10 @@ global values give the time, the CPU backlog and the CPU capacity left. The netw
 by behaviour cloning on 50 MPC-labelled episodes per setting (cross-entropy, Adam, learning rate
 10⁻³, batch 256, 300 epochs). It decides in about 10 ms, against seconds for MPC.
 
-**Max-AoI greedy.** Refresh the sensor type with the largest AoI through its best provider.
+**Max-AoI greedy.** Refresh the sensor type with the largest AoI, polling the closest vehicle that carries it.
 
 **Proximity greedy.** Poll the closest vehicle that can be polled.
 
-Both greedy rules first serve the types whose AoI would exceed τ_s in the next slot, and both
-decide with the plain AoI: the weights enter only the objective on which all methods are compared.
+Both greedy rules consider only uploads whose CPU work can still be processed before the leader
+leaves, first serve the types whose AoI would exceed τ_s in the next slot, and decide with the
+plain AoI: the weights enter only the objective on which all methods are compared.
